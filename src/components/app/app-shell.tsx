@@ -88,7 +88,8 @@ export function AppShell({
     }
   }
 
-  const sidebar = (
+  const sidebar = React.useMemo(
+    () => (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2.5 border-b border-slate-100 px-5">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-500 text-white shadow-sm">
@@ -96,10 +97,10 @@ export function AppShell({
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-            Central Logística
+            Central Logistica
           </p>
           <p className="text-[10px] uppercase tracking-wider text-slate-400">
-            Gestão operacional
+            Gestao operacional
           </p>
         </div>
       </div>
@@ -170,6 +171,8 @@ export function AppShell({
         </div>
       </div>
     </div>
+    ),
+    [profile.full_name, profile.email, profile.role],
   );
 
   return (

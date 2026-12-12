@@ -55,8 +55,8 @@ function splitBlocks(text: string): string[] {
 
 export function ChargesWorkspace({
   initialCharges,
-  total,
-  page,
+  total: initialTotal,
+  page: initialPage,
   pageSize,
   icmsBasisPoints,
   palletUnitCents,
@@ -67,6 +67,10 @@ export function ChargesWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
+
+  const [charges, setCharges] = React.useState<ChargeRow[]>(initialCharges);
+  const [total, setTotal] = React.useState(initialTotal);
+  const [page, setPage] = React.useState(initialPage);
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [formInitial, setFormInitial] = React.useState<ChargeRow | null>(null);
@@ -79,7 +83,14 @@ export function ChargesWorkspace({
   const [confirmIssue, setConfirmIssue] = React.useState(false);
   const [pdfLoading, setPdfLoading] = React.useState(false);
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const totalPages = React.useMemo(() => Math.max(1, Math.ceil(total / pageSize)), [total, pageSize]);
+
+  function updateLocalCharge(updated: ChargeRow) {
+    setCharges((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (detail?.id === updated.id) {
+      setDetail(updated);
+    }
+  }
 
   function pageHref(target: number): string {
     const params = new URLSearchParams(searchParams.toString());
@@ -100,13 +111,13 @@ export function ChargesWorkspace({
         events?: ChargeEventRow[];
         error?: string;
       };
-      if (!response.ok || !data.charge) throw new Error(data.error ?? "Falha ao abrir cobrança.");
+      if (!response.ok || !data.charge) throw new Error(data.error ?? "Falha ao abrir cobranca.");
       setDetail(data.charge);
       setEvents(data.events ?? []);
     } catch (error) {
       toast({
         tone: "error",
-        title: "Não foi possível carregar o detalhe",
+        title: "Nao foi possivel carregar o detalhe",
         description: error instanceof Error ? error.message : undefined,
       });
     } finally {
@@ -138,16 +149,15 @@ export function ChargesWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildPayload(charge, overrides)),
       });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Falha ao atualizar.");
+      const data = (await response.json()) as { charge?: ChargeRow; error?: string };
+      if (!response.ok || !data.charge) throw new Error(data.error ?? "Falha ao atualizar.");
       toast({ tone: "success", title: message });
-      router.refresh();
-      await openDetail(charge);
+      updateLocalCharge(data.charge);
       setConfirmIssue(false);
     } catch (error) {
       toast({
         tone: "error",
-        title: "Ação não concluída",
+        title: "Acao nao concluida",
         description: error instanceof Error ? error.message : undefined,
       });
     } finally {
@@ -176,11 +186,11 @@ export function ChargesWorkspace({
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      toast({ tone: "success", title: "PDF gerado", description: "O download começou." });
+      toast({ tone: "success", title: "PDF gerado", description: "O download comecou." });
     } catch (error) {
       toast({
         tone: "error",
-        title: "PDF não gerado",
+        title: "PDF nao gerado",
         description: error instanceof Error ? error.message : undefined,
       });
     } finally {
@@ -232,9 +242,9 @@ export function ChargesWorkspace({
             variant="secondary"
             onClick={generatePdf}
             loading={pdfLoading}
-            title="Gera PDF das mensagens de emissão aprovadas"
+            title="Gera PDF das mensagens de emissao aprovadas"
           >
-            <FileDown className="h-4 w-4" /> PDF emissões
+            <FileDown className="h-4 w-4" /> PDF emissoes
           </Button>
           <Button
             type="button"
@@ -243,19 +253,19 @@ export function ChargesWorkspace({
               setFormOpen(true);
             }}
           >
-            <Plus className="h-4 w-4" /> Nova cobrança
+            <Plus className="h-4 w-4" /> Nova cobranca
           </Button>
         </div>
       </form>
 
-      {initialCharges.length === 0 ? (
+      {charges.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-5 w-5" />}
-          title="Nenhuma cobrança encontrada"
+          title="Nenhuma cobranca encontrada"
           description={
             q || status || type
               ? "Ajuste os filtros ou limpe a busca para ver todos os registros."
-              : "Crie a primeira cobrança para começar. As mensagens e o rateio entre NHBs são gerados automaticamente."
+              : "Crie a primeira cobranca para comecar. As mensagens e o rateio entre NHBs sao gerados automaticamente."
           }
           action={
             <Button
@@ -264,7 +274,7 @@ export function ChargesWorkspace({
                 setFormOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" /> Nova cobrança
+              <Plus className="h-4 w-4" /> Nova cobranca
             </Button>
           }
         />
@@ -279,11 +289,11 @@ export function ChargesWorkspace({
                 <TH>Valor</TH>
                 <TH>Status</TH>
                 <TH>Criada</TH>
-                <TH className="w-28 text-right">Ações</TH>
+                <TH className="w-28 text-right">Acoes</TH>
               </TR>
             </THead>
             <TBody>
-              {initialCharges.map((charge) => (
+              {charges.map((charge) => (
                 <TR key={charge.id}>
                   <TD>
                     <button
@@ -293,7 +303,7 @@ export function ChargesWorkspace({
                     >
                       <span className="block font-medium text-slate-900">{charge.nf_text}</span>
                       <span className="block text-xs text-slate-500">
-                        {charge.client_name || "Cliente não informado"}
+                        {charge.client_name || "Cliente nao informado"}
                       </span>
                     </button>
                   </TD>
@@ -363,7 +373,7 @@ export function ChargesWorkspace({
           </Table>
           <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
             <span>
-              Página {page} de {totalPages} · {total} registro(s)
+              Pagina {page} de {totalPages} · {total} registro(s)
             </span>
             <div className="flex gap-2">
               <Link
@@ -384,7 +394,7 @@ export function ChargesWorkspace({
                   page >= totalPages ? "pointer-events-none opacity-40" : "hover:bg-slate-50",
                 )}
               >
-                Próxima
+                Proxima
               </Link>
             </div>
           </div>
@@ -394,10 +404,10 @@ export function ChargesWorkspace({
       <Drawer
         open={detailOpen && Boolean(detail)}
         onClose={() => setDetailOpen(false)}
-        title={detail ? `Cobrança · NF ${detail.nf_text}` : "Cobrança"}
+        title={detail ? `Cobranca · NF ${detail.nf_text}` : "Cobranca"}
         description={
           detail
-            ? `${chargeTypeLabel(detail.type)} · ${detail.client_name || "Cliente não informado"} · ${
+            ? `${chargeTypeLabel(detail.type)} · ${detail.client_name || "Cliente nao informado"} · ${
                 CHARGE_STATUS_LABELS[detail.status] ?? detail.status
               }`
             : undefined
@@ -413,7 +423,7 @@ export function ChargesWorkspace({
                     variant="subtle"
                     loading={actionLoading}
                     onClick={() =>
-                      patchCharge(detail, { status: "aprovado", issued: false }, "Cobrança aprovada")
+                      patchCharge(detail, { status: "aprovado", issued: false }, "Cobranca aprovada")
                     }
                   >
                     <CheckCircle2 className="h-4 w-4" /> Aprovar
@@ -484,7 +494,7 @@ export function ChargesWorkspace({
 
             {detail.vehicle && (
               <p className="text-xs text-slate-500">
-                Veículo identificado: <span className="font-medium">{detail.vehicle}</span>
+                Veiculo identificado: <span className="font-medium">{detail.vehicle}</span>
                 {detail.storage_days !== null && (
                   <> · Armazenagem: <span className="font-medium">{detail.storage_days} dias</span></>
                 )}
@@ -496,7 +506,7 @@ export function ChargesWorkspace({
                 [
                   ["mensagens", "Mensagens"],
                   ["rateio", `Rateio (${detail.charge_nhbs?.length ?? 0})`],
-                  ["historico", "Histórico"],
+                  ["historico", "Historico"],
                 ] as Array<[DetailTab, string]>
               ).map(([key, label]) => (
                 <button
@@ -521,7 +531,7 @@ export function ChargesWorkspace({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Cobrança (coluna J)
+                        Cobranca (coluna J)
                       </p>
                       <CopyButton value={messages.collection} />
                     </div>
@@ -535,7 +545,7 @@ export function ChargesWorkspace({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Emissão sem valor (coluna K)
+                        Emissao sem valor (coluna K)
                       </p>
                       <CopyButton value={detail.issuance_messages} />
                     </div>
@@ -556,7 +566,7 @@ export function ChargesWorkspace({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Emissão com valor (coluna L)
+                        Emissao com valor (coluna L)
                       </p>
                       <CopyButton value={detail.issuance_with_value_messages} />
                     </div>
@@ -655,13 +665,13 @@ export function ChargesWorkspace({
 
       <ConfirmDialog
         open={confirmIssue}
-        title="Marcar cobrança como emitida?"
-        description="Esta ação registra a emissão no histórico. As mensagens geradas continuam disponíveis para consulta e PDF."
+        title="Marcar cobranca como emitida?"
+        description="Esta acao registra a emissao no historico. As mensagens geradas continuam disponiveis para consulta e PDF."
         confirmLabel="Marcar como emitida"
         loading={actionLoading}
         onConfirm={() => {
           if (!detail) return;
-          patchCharge(detail, { issued: true }, "Cobrança marcada como emitida");
+          patchCharge(detail, { issued: true }, "Cobranca marcada como emitida");
         }}
         onClose={() => setConfirmIssue(false)}
       />
@@ -672,7 +682,17 @@ export function ChargesWorkspace({
         icmsBasisPoints={icmsBasisPoints}
         palletUnitCents={palletUnitCents}
         onClose={() => setFormOpen(false)}
-        onSaved={() => router.refresh()}
+        onSaved={(savedCharge) => {
+          if (savedCharge) {
+            if (formInitial) {
+              updateLocalCharge(savedCharge);
+            } else {
+              setCharges((prev) => [savedCharge, ...prev]);
+              setTotal((t) => t + 1);
+            }
+          }
+          setFormOpen(false);
+        }}
       />
     </>
   );

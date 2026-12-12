@@ -17,7 +17,7 @@ interface ChargeFormProps {
   icmsBasisPoints: number;
   palletUnitCents: number;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (charge?: ChargeRow) => void;
 }
 
 interface NhbEntry {
@@ -156,17 +156,26 @@ export function ChargeForm({
         },
       );
 
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Falha ao salvar cobrança.");
+      const data = (await response.json()) as { error?: string; charge?: ChargeRow; id?: string };
+
+      if (!response.ok) throw new Error(data.error ?? "Falha ao salvar cobranca.");
+
+      let savedCharge = data.charge;
+
+      if (!savedCharge && data.id) {
+        const detailRes = await fetch(`/api/charges/${data.id}`);
+        const detailData = (await detailRes.json()) as { charge?: ChargeRow };
+        if (detailData.charge) savedCharge = detailData.charge;
+      }
 
       toast({
         tone: "success",
-        title: initial ? "Cobrança atualizada" : "Cobrança criada",
+        title: initial ? "Cobranca atualizada" : "Cobranca criada",
         description: initial
           ? "As mensagens e os rateios foram recalculados."
-          : "O registro já está disponível na listagem.",
+          : "O registro ja esta disponivel na listagem.",
       });
-      onSaved();
+      onSaved(savedCharge);
       onClose();
     } catch (unexpected) {
       const message =

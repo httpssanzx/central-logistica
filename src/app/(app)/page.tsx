@@ -70,7 +70,8 @@ export default async function DashboardPage() {
     count(supabase.from("nfds").select("*", { count: "exact", head: true }).eq("status", "processando")),
     count(supabase.from("nfds").select("*", { count: "exact", head: true }).eq("status", "falhou")),
     count(supabase.from("documents").select("*", { count: "exact", head: true })),
-    supabase.from("charges").select("total_cents").eq("status", "falta_cobrar").limit(2000),
+    supabase
+      .rpc("sum_charges_total", { p_status: "falta_cobrar" }),
     supabase
       .from("charges")
       .select("id, nf_text, client_name, total_cents, status, issued, created_at")
@@ -95,10 +96,7 @@ export default async function DashboardPage() {
       .limit(3),
   ]);
 
-  const valorPendente = (valorPendenteRows.data ?? []).reduce(
-    (sum, row) => sum + Number((row as { total_cents: number }).total_cents),
-    0,
-  );
+  const valorPendente = Number(valorPendenteRows.data ?? 0);
 
   const firstName = (profile?.full_name || profile?.email || "time").split(/\s+/)[0];
   const hour = new Date().getHours();

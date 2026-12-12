@@ -36,7 +36,7 @@ export default async function NfdsPage({
   const supabase = await createSupabaseServerClient();
   let query = supabase
     .from("nfds")
-    .select("*, document:documents(*)", { count: "exact" });
+    .select("*, document:documents(drive_file_id)", { count: "exact" });
 
   if (q) {
     query = query.or(
