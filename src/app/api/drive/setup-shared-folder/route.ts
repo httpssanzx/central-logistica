@@ -4,7 +4,7 @@ import {
   shareFolderWith,
   checkDriveHealth,
 } from "@/lib/server/google-drive";
-import { getDriveConfig } from "@/lib/env";
+import { resolveDriveConfig } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ interface SetupResult {
 export async function POST() {
   try {
     const context = await requireUser();
-    const config = getDriveConfig();
+    const config = await resolveDriveConfig();
 
     // Check if current folders are already accessible
     try {

@@ -17,7 +17,7 @@ import {
   trashFile,
   DriveError,
 } from "./google-drive";
-import { getDriveConfig } from "../env";
+import { resolveDriveConfig } from "../env";
 import {
   classifyNfdGroup,
   extractNfdData,
@@ -229,19 +229,17 @@ async function moveToProcessedSafe(
   documentId: string,
 ): Promise<void> {
   try {
+    const config = await resolveDriveConfig();
     await withOAuthFallback(
       () => moveFileToProcessed(fileId),
-      () => {
-        const config = getDriveConfig();
-        return oauthMoveFileToFolder(fileId, config.processadosFolderId);
-      },
+      () => oauthMoveFileToFolder(fileId, config.processadosFolderId),
       "mover para processados",
     );
     await admin
       .from("documents")
       .update({
         folder_kind: "processados",
-        drive_folder_id: getDriveConfig().processadosFolderId,
+        drive_folder_id: config.processadosFolderId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", documentId);
@@ -621,7 +619,7 @@ export async function syncDriveDocuments(options: {
   client?: SupabaseClient;
 } = {}): Promise<SyncResult> {
   const admin = options.client ?? createAdminClient();
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const files = await withOAuthFallback(
     () => listPdfFiles(config.entradaFolderId),
     () => oauthListPdfFiles(config.entradaFolderId),
@@ -828,7 +826,7 @@ export async function importOriginalToDrive(
 ): Promise<{ driveFileId: string | null; warning?: string }> {
   const admin = client ?? createAdminClient();
   try {
-    const config = getDriveConfig();
+    const config = await resolveDriveConfig();
     const folderId = config.importacoesFolderId;
     if (!folderId) {
       return {

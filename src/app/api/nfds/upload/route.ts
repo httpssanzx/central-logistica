@@ -24,8 +24,8 @@ export async function POST(request: Request) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const { getDriveConfig } = await import("@/lib/env");
-    const config = getDriveConfig();
+    const { resolveDriveConfig } = await import("@/lib/env");
+    const config = await resolveDriveConfig();
 
     // Upload to Drive entrada folder — try service account first, OAuth2 as fallback
     let driveFile: { id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; webViewLink?: string };

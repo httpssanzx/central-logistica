@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getDriveConfig, type DriveConfig } from "../env";
+import { resolveDriveConfig, type DriveConfig } from "../env";
 
 /**
  * Cliente mínimo da API oficial do Google Drive (REST v2/v3).
@@ -151,9 +151,9 @@ async function driveRequest(
   return response;
 }
 
-export function driveConfigured(): boolean {
+export async function driveConfigured(): Promise<boolean> {
   try {
-    getDriveConfig();
+    await resolveDriveConfig();
     return true;
   } catch {
     return false;
@@ -161,7 +161,7 @@ export function driveConfigured(): boolean {
 }
 
 export async function listPdfFiles(folderId: string): Promise<DriveFileMeta[]> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const files: DriveFileMeta[] = [];
   let pageToken: string | undefined;
 
@@ -189,7 +189,7 @@ export async function listPdfFiles(folderId: string): Promise<DriveFileMeta[]> {
 }
 
 export async function listFolderFiles(folderId: string): Promise<DriveFileMeta[]> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const params = new URLSearchParams({
     q: `'${folderId.replace(/'/g, "")}' in parents and trashed = false`,
     fields:
@@ -204,7 +204,7 @@ export async function listFolderFiles(folderId: string): Promise<DriveFileMeta[]
 }
 
 export async function getFileMeta(fileId: string): Promise<DriveFileMeta> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const params = new URLSearchParams({
     fields:
       "id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,webViewLink,parents,trashed,capabilities(canAddChildren,canEdit)",
@@ -218,7 +218,7 @@ export async function getFileMeta(fileId: string): Promise<DriveFileMeta> {
 }
 
 export async function downloadFileBuffer(fileId: string): Promise<Buffer> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const params = new URLSearchParams({ alt: "media", supportsAllDrives: "true" });
   const response = await driveRequest(
     config,
@@ -234,7 +234,7 @@ export async function uploadBuffer(
   buffer: Buffer,
   folderId: string,
 ): Promise<DriveFileMeta> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const boundary = `central-logistica-${crypto.randomUUID()}`;
   const metadata = { name, parents: [folderId], mimeType };
   const body = Buffer.concat([
@@ -263,7 +263,7 @@ export async function moveFileToFolder(
   fileId: string,
   targetFolderId: string,
 ): Promise<void> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const meta = await getFileMeta(fileId);
   const currentParents = meta.parents ?? [];
   const removeParents = currentParents.filter((id) => id !== targetFolderId);
@@ -283,12 +283,12 @@ export async function moveFileToFolder(
 }
 
 export async function moveFileToProcessed(fileId: string): Promise<void> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   await moveFileToFolder(fileId, config.processadosFolderId);
 }
 
 export async function createRootFolder(name: string): Promise<DriveFileMeta> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const metadata = {
     name,
     mimeType: "application/vnd.google-apps.folder",
@@ -309,7 +309,7 @@ export async function shareFolderWith(
   userEmail: string,
   role: "writer" | "reader" | "fileOrganizer" = "writer",
 ): Promise<void> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const body = JSON.stringify({
     type: "user",
     role,
@@ -325,7 +325,7 @@ export async function shareFolderWith(
 }
 
 export async function trashFile(fileId: string): Promise<void> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   await driveRequest(config, `${DRIVE_V3}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -342,7 +342,7 @@ export async function convertPdfToText(
   fileName: string,
   ocr: boolean,
 ): Promise<string> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const boundary = `central-logistica-${crypto.randomUUID()}`;
   const parentFolder = config.tempFolderId ?? config.entradaFolderId;
   const metadata = {
@@ -407,7 +407,7 @@ export async function checkDriveHealth(): Promise<DriveHealth> {
   const errors: string[] = [];
   let config: DriveConfig;
   try {
-    config = getDriveConfig();
+    config = await resolveDriveConfig();
   } catch (error) {
     return {
       ok: false,
@@ -774,7 +774,7 @@ export async function oauthConvertPdfToText(
   fileName: string,
   ocr: boolean,
 ): Promise<string> {
-  const config = getDriveConfig();
+  const config = await resolveDriveConfig();
   const boundary = `central-logistica-${crypto.randomUUID()}`;
   const parentFolder = config.tempFolderId ?? config.entradaFolderId;
   const metadata = {

@@ -350,8 +350,9 @@ export function ChargeForm({
                   disabled={nhbs.length === 1}
                   onClick={() => setNhbs((current) => current.filter((_, i) => i !== index))}
                   aria-label="Remover NHB"
+                  className="text-red-500 hover:bg-red-50 hover:text-red-700 disabled:text-slate-300"
                 >
-                  <Trash2 className="h-4 w-4 text-slate-400" />
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
             ))}

@@ -67,7 +67,7 @@ export function Drawer({
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5 pb-24">{children}</div>
         {footer && (
-          <div className="border-t border-slate-200 bg-slate-50/60 px-6 py-3 pb-6">{footer}</div>
+          <div className="border-t border-slate-200 bg-slate-50/60 px-6 py-3 pr-24 pb-6">{footer}</div>
         )}
       </div>
     </div>
