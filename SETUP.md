@@ -1,51 +1,38 @@
 # Passo a passo — deixar o site 100% funcional
 
-## 1. Google Drive — criar Shared Drive e configurar service account
+## 1. Google Drive — configurar pastas (metodo automatico)
 
-Service accounts nao podem acessar pastas pessoais do Drive (o Google bloqueia).
-A solucao e usar uma Shared Drive.
+Service accounts nao podem acessar pastas pessoais do Google Drive (o Google bloqueia o
+compartilhamento). O site resolve isso automaticamente.
 
-### 1.1 Criar a Shared Drive
+### 1.1 Configurar via aplicacao (recomendado)
 
-1. Abra https://drive.google.com/drive/shared-drives no navegador
-2. Clique em **+ Novo** → **Mais** → **Shared drive**
+1. Abra o site e faca login
+2. Va em **Configuracoes** > aba **Integracoes**
+3. Clique em **Testar conexao** no card Google Drive
+4. Se as pastas nao forem acessiveis, um botao **Criar pastas automaticamente no Drive**
+   aparecera
+5. Clique no botao — a aplicacao cria duas pastas na conta do Drive da service account
+   e compartilha com voce
+6. Copie os IDs que aparecem no toast:
+   - `DRIVE_FOLDER_ENTRADA_ID` — ID da pasta entrada
+   - `DRIVE_FOLDER_PROCESSADOS_ID` — ID da pasta processados
+7. Cole essas variaveis no Netlify (Site dashboard > Settings > Environment variables)
+8. Salve e espere o deploy (~1 min)
+
+### 1.2 Metodo manual (Shared Drive)
+
+Se o metodo automatico falhar, voce pode criar uma Shared Drive manualmente:
+
+1. Abra https://drive.google.com/drive/shared-drives
+2. Clique em **+ Novo** > **Shared drive**
 3. Nomeie (ex: "Central Logistica")
-4. Em **Permissions** (Organizacao), escolha **Restricted** se for Google Workspace,
-   ou deixe **Managers** para contas pessoais
-5. Clique em **Criar**
-
-### 1.2 Criar pastas dentro da Shared Drive
-
-Dentro da Shared Drive criada, crie estas pastas:
-- **entrada** — onde os PDFs chegam
-- **processados** — onde os PDFs vao apos processados
-- **temp** (opcional) — usada pelo OCR
-- **importacoes** (opcional) — usada pelos imports CSV/XLSX
-
-Anote o ID de cada pasta (esta na URL quando voce abre a pasta):
-`https://drive.google.com/drive/folders/`**`0XxxXxXxXxXxXxXx`**
-
-> Exemplo de ID: `0Bz3R4_t5XxXxXxXxXxXxXxXxXxXx`
-
-### 1.3 Adicionar a service account como Gerenciador
-
-1. Na Shared Drive, clique no nome dela no topo → **Gerenciar membros**
-2. Clique em **Adicionar pessoas e grupos**
-3. Cole o e-mail da service account:
-   ```
-   drive-worker@central-logistica.iam.gserviceaccount.com
-   ```
-4. Altere a funcao para **Gerenciador** (Manager)
-5. Clique em **Enviar**
-
-> Se aparecer "essa pessoa nao tem uma Conta do Google", significa que seu dominio
-> Google Workspace bloqueia contas externas. Nesse caso:
-> - Vá em Admin Console > Seguranca > Controle de acesso > API do Google Drive
-> - Habilite o acesso a APIs de contas externas OU use uma conta Google pessoal
-> - Ou: peça para o admin do Workspace adicionar a service account no Google Cloud
->   como usuario externo permitido
-
-### 1.4 Atualizar variaveis de ambiente
+4. Clique em **Criar**
+5. Dentro da Shared Drive, crie as pastas: **entrada** e **processados**
+6. Na Shared Drive, clique no nome > **Gerenciar membros**
+7. Adicione `drive-worker@central-logistica.iam.gserviceaccount.com` como **Gerenciador**
+8. Pegue os IDs das pastas (na URL: `drive/folders/0Xxx...`)
+9. Cole nos env vars do Netlify
 
 No `.env.local` (maquina local) e no Netlify, atualize com os IDs das pastas
 da Shared Drive:
@@ -67,9 +54,9 @@ DRIVE_FOLDER_IMPORTACOES_ID=0WwWwWwWwWwWwWw  # opcional
 
 ---
 
-## 3. Netlify — variaveis de ambiente
+## 2. Netlify — variaveis de ambiente obrigatorias
 
-Se o site nao carregar direito, adicione as variaveis:
+As unicas variaveis que voce precisa adicionar manualmente sao as do Supabase e Drive:
 
 1. Acesse https://app.netlify.com/sites/central-logistica-c5u0/settings/env
 2. Clique em **Add a variable** para cada uma (pegue os valores do `.env.local`):
@@ -80,12 +67,23 @@ Se o site nao carregar direito, adicione as variaveis:
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Veja no `.env.local` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Veja no `.env.local` |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Veja no `.env.local` |
-| `DRIVE_FOLDER_ENTRADA_ID` | ID da pasta entrada na Shared Drive |
-| `DRIVE_FOLDER_PROCESSADOS_ID` | ID da pasta processados na Shared Drive |
-| `DRIVE_FOLDER_TEMP_ID` | ID da pasta temp (opcional) |
-| `DRIVE_FOLDER_IMPORTACOES_ID` | ID da pasta importacoes (opcional) |
+| `DRIVE_FOLDER_ENTRADA_ID` | ID da pasta entrada (criada pelo botao automatico) |
+| `DRIVE_FOLDER_PROCESSADOS_ID` | ID da pasta processados (criada pelo botao automatico) |
+| `WORKER_SECRET` | (opcional) secreto para acionar o worker externamente |
 
 3. Clique em **Save** e espere o deploy (~1 min)
+
+---
+
+## 3. Configurar pastas do Drive
+
+Depois que o site estiver online:
+
+1. Va em **Configuracoes** > aba **Integracoes**
+2. Clique em **Testar conexao** no card Google Drive
+3. Se aparecer "Sem acesso" nas pastas, clique em **Criar pastas automaticamente no Drive**
+4. O sistema cria duas pastas na conta da service account e compartilha com voce
+5. Copie os IDs das pastas para as variaveis de ambiente do Netlify
 
 ---
 
