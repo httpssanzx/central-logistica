@@ -89,23 +89,18 @@ export function SettingsWorkspace({
   const [retryingJob, setRetryingJob] = React.useState<string | null>(null);
 
   const [healthLoading, setHealthLoading] = React.useState(false);
-  const [health, setHealth] = React.useState<{
-    ok: boolean;
-    configured: boolean;
-    folders: Array<{
-      key: string;
-      name?: string;
-      accessible: boolean;
-    }>;
-    errors: string[];
-  } | null>(null);
 
   async function testStorage() {
     setHealthLoading(true);
     try {
       const response = await fetch("/api/storage/files?folder=entrada");
-      const data = await response.json();
-      setHealth(data);
+      const data = (await response.json()) as { error?: string; files?: unknown[] };
+      if (!response.ok) throw new Error(data.error ?? "Falha ao acessar o bucket.");
+      toast({
+        tone: "success",
+        title: "Conexão OK",
+        description: `${data.files?.length ?? 0} PDF(s) encontrados na pasta entrada.`,
+      });
     } catch (error) {
       toast({
         tone: "error",
@@ -308,15 +303,6 @@ export function SettingsWorkspace({
     }
   }
 
-  const [storageHealth, setStorageHealth] = React.useState<{
-    listed: number;
-    newDocuments: number;
-    newNfds: number;
-    queued: number;
-    unclassified: number;
-  } | null>(null);
-
-
   const filteredLogs = logFilter.trim()
     ? logs.filter((log) =>
         `${log.action} ${log.entity_type} ${log.profiles?.email ?? ""}`
@@ -324,10 +310,6 @@ export function SettingsWorkspace({
           .includes(logFilter.toLowerCase()),
       )
     : logs;
-
-  React.useEffect(() => {
-    if (tab === "integracoes") testStorage();
-  }, [tab]);
 
   return (
     <>
