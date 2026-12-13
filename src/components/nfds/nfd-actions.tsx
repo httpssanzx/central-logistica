@@ -61,7 +61,7 @@ export function NfdActions() {
   async function sync() {
     setSyncing(true);
     try {
-      const response = await fetch("/api/storage/files?folder=entrada", { method: "GET" });
+      const response = await fetch("/api/drive/sync", { method: "POST" });
       const data = (await response.json()) as {
         error?: string;
         listed?: number;

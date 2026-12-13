@@ -552,7 +552,14 @@ export async function syncStorageDocuments(options: {
   client?: SupabaseClient;
 } = {}): Promise<SyncResult> {
   const admin = options.client ?? createAdminClient();
-  const files = await listPdfs("entrada");
+  // Arquivos enviados pelo site ficam em "entrada/"; arquivos colocados
+  // manualmente no bucket (pelo painel do Supabase) ficam na raiz.
+  const entradaFiles = await listPdfs("entrada");
+  const rootFiles = await listPdfs("");
+  const files = [
+    ...entradaFiles.map((file) => ({ file, storagePath: `entrada/${file.name}` })),
+    ...rootFiles.map((file) => ({ file, storagePath: file.name })),
+  ];
 
   let newDocuments = 0;
   let newNfds = 0;
@@ -560,12 +567,12 @@ export async function syncStorageDocuments(options: {
   let skipped = 0;
   let unclassified = 0;
 
-  for (const file of files) {
+  for (const { file, storagePath } of files) {
     const segment = classifyNfdGroup(file.name);
     const { data: existing } = await admin
       .from("documents")
       .select("id, category, status")
-      .eq("storage_path", file.name)
+      .eq("storage_path", storagePath)
       .maybeSingle();
 
     let documentId: string | null = (existing as { id: string } | null)?.id ?? null;
@@ -574,7 +581,8 @@ export async function syncStorageDocuments(options: {
       const { data: inserted, error: insertError } = await admin
         .from("documents")
         .insert({
-          storage_path: file.name,
+          drive_file_id: storagePath,
+          storage_path: storagePath,
           name: file.name,
           mime_type: "application/pdf",
           size_bytes: file.metadata?.size ? Number(file.metadata.size) : null,
@@ -638,7 +646,7 @@ export async function syncStorageDocuments(options: {
 
     const { error: queueError } = await admin.rpc("enqueue_job", {
       p_type: "nfd.process",
-      p_payload: { nfdId, documentId, storagePath: file.name },
+      p_payload: { nfdId, documentId, storagePath },
       p_dedupe_key: `nfd:${nfdId}`,
       p_priority: 0,
     });
@@ -751,6 +759,7 @@ export async function importOriginalToStorage(
   try {
     const result = await uploadPdf("importacoes", fileName, buffer);
     await admin.from("documents").insert({
+      drive_file_id: result.path,
       storage_path: result.path,
       name: fileName,
       mime_type: mimeType,

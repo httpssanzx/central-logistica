@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "worker": "tsx worker/worker.ts",
-    "worker:once": "tsx worker/worker.ts --once"
+    "worker": "tsx worker/worker.mts",
+    "worker:once": "tsx worker/worker.mts --once"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

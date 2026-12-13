@@ -34,12 +34,12 @@ src/lib/server         auth, admin, google-drive, nfd-processor, nfd-extractor,
                        charges-service, pdf, reports, imports, settings, env helpers
 src/lib/supabase       browser, server, admin
 supabase/migrations    2 arquivos (schema + RLS/fila)
-worker/worker.ts       loop standalone
+worker/worker.mts      loop standalone
 netlify/functions      nfd-worker-background.mts, nfd-sync-background.mts
 tests                  5 arquivos, 39 testes
 ```
 
-## Estado atual (2026-12-12)
+## Estado atual (2026-12-13)
 
 ### Concluído
 
@@ -131,6 +131,14 @@ Nunca commitar `.env.local` nem chaves. A service role só é usada no servidor/
 - `is_active` começa **false**: sem `authorized_emails` ou ação do admin, o login redireciona para
   `?error=inactive`.
 - O trigger de autorização roda em INSERT **e UPDATE**; se editar a migration, mantenha isso.
+- `service_role` precisa dos GRANTs da migration `20261213000100_service_role_grants.sql`;
+  sem eles, uploads/worker falham com `permission denied for table ...`.
+- `documents.drive_file_id` era NOT NULL; os inserts gravam o `storage_path` nele e a migration
+  `20261213000200_documents_storage_only.sql` remove a obrigatoriedade.
+- `npm run worker` usa `worker/worker.mts`; mantenha a extensão `.mts` (ESM), senão o tsx compila
+  em CJS e o top-level await quebra.
+- A sincronização do armazenamento lê PDFs em `entrada/` e na raiz do bucket; o `storage_path`
+  gravado deve ser o caminho completo (`entrada/arquivo.pdf`), nunca só o nome.
 - O `Netlify` impõe timeout curto em funções síncronas; `/api/worker/run` reduz o orçamento
   quando `process.env.NETLIFY === "true"`. Não aumente sem testar.
 - Jobs `running` ficam elegíveis para recuperação após 10 minutos (ver `recoverStaleJobs`).

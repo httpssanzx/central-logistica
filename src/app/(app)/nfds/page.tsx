@@ -56,7 +56,7 @@ export default async function NfdsPage({
     <>
       <PageHeader
         title="NFDs"
-        description="Documentos do Google Drive processados automaticamente, com OCR e revisão manual."
+        description="Documentos do armazenamento processados automaticamente, com extração e revisão manual."
         actions={<NfdActions />}
       />
 
@@ -106,6 +106,7 @@ export default async function NfdsPage({
                 <TH>Valor</TH>
                 <TH>UF</TH>
                 <TH>NFO</TH>
+                <TH>Ocorrência</TH>
                 <TH>Grupo</TH>
                 <TH>Status</TH>
                 <TH>Status customizado</TH>
@@ -131,6 +132,7 @@ export default async function NfdsPage({
                   </TD>
                   <TD className="text-xs">{nfd.uf || "—"}</TD>
                   <TD className="text-xs">{nfd.nfo_number || "—"}</TD>
+                  <TD className="max-w-[160px] truncate text-xs">{nfd.occurrence || "—"}</TD>
                   <TD><SegmentBadge segment={nfd.segment} /></TD>
                   <TD><NfdStatusBadge status={nfd.status} /></TD>
                   <TD>

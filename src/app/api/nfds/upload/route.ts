@@ -47,6 +47,7 @@ export async function POST(request: Request) {
     const { data: document, error: docError } = await admin
       .from("documents")
       .insert({
+        drive_file_id: storagePath,
         storage_path: storagePath,
         name: file.name,
         mime_type: file.type,
