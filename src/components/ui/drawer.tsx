@@ -40,7 +40,7 @@ export function Drawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={title}>
       <div
         className="absolute inset-0 animate-fade-in bg-slate-900/40 backdrop-blur-[1px]"
         onClick={onClose}
@@ -67,7 +67,7 @@ export function Drawer({
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer && (
-          <div className="border-t border-slate-200 bg-slate-50/60 px-6 py-3">{footer}</div>
+          <div className="border-t border-slate-200 bg-slate-50/60 px-6 py-3 pb-6">{footer}</div>
         )}
       </div>
     </div>

@@ -28,7 +28,22 @@ export async function POST(request: Request) {
     const config = getDriveConfig();
 
     // Upload to Drive entrada folder
-    const driveFile = await uploadBuffer(file.name, file.type, buffer, config.entradaFolderId);
+    let driveFile: { id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; webViewLink?: string };
+    try {
+      driveFile = await uploadBuffer(file.name, file.type, buffer, config.entradaFolderId);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      if (msg.includes("storage quota") || msg.includes("storageQuota")) {
+        return Response.json(
+          {
+            error: "A service account nao tem cota de armazenamento proprio. Compartilhe a pasta de entrada do Drive com o e-mail da service account (permissao de Editor), ou use uma Shared Drive.",
+            details: msg,
+          },
+          { status: 403 },
+        );
+      }
+      throw error;
+    }
 
     // Register in database
     const admin = createAdminClient();
