@@ -93,10 +93,19 @@ Aplicar migrations no Supabase (SQL Editor, nesta ordem):
 ## Variáveis de ambiente
 
 Obrigatórias: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-`SUPABASE_SERVICE_ROLE_KEY`, credencial Google (`GOOGLE_SERVICE_ACCOUNT_JSON` ou
-email+chave), `DRIVE_FOLDER_ENTRADA_ID`, `DRIVE_FOLDER_PROCESSADOS_ID`.
+`SUPABASE_SERVICE_ROLE_KEY`.
 
-Opcionais: `DRIVE_FOLDER_TEMP_ID`, `DRIVE_FOLDER_IMPORTACOES_ID`, `WORKER_SECRET`.
+Storage: crie um bucket privado chamado **`pdfs`** no Supabase Dashboard → Storage.
+Não há variável extra — o acesso usa a service role key. Aplique a migration
+`20261212000100_storage.sql` para adicionar `documents.storage_path`.
+
+Opcional: `WORKER_SECRET`.
+
+> **Migração 2026-12-12:** o armazenamento de PDFs saiu do Google Drive para o
+> Supabase Storage. As variáveis `GOOGLE_*` e `DRIVE_FOLDER_*` não são mais
+> necessárias e devem ser removidas do Netlify (eram o motivo do erro de deploy de
+> 4KB). O código antigo de Drive (`src/lib/server/google-drive.ts` e rotas
+> `api/drive/oauth/*`) ficou como legado não utilizado.
 
 Nunca commitar `.env.local` nem chaves. A service role só é usada no servidor/worker.
 
@@ -136,16 +145,17 @@ Nunca commitar `.env.local` nem chaves. A service role só é usada no servidor/
 | Regra de cobrança/mensagem | `src/lib/core/charges.ts` + testes |
 | Extração de NFD | `src/lib/core/nfd.ts` + `src/lib/server/nfd-extractor.ts` |
 | Fila/processamento | `src/lib/server/nfd-processor.ts` |
-| Drive (REST) | `src/lib/server/google-drive.ts` |
+| Storage (Supabase) | `src/lib/server/storage.ts` + rotas `api/storage` |
+| Drive (legado, não usado) | `src/lib/server/google-drive.ts` |
 | Importação | `src/lib/server/imports.ts` + rotas `api/imports` |
 | Schema/RLS | `supabase/migrations` (nunca altere migration aplicada; crie nova) |
 | Design tokens | `tailwind.config.ts`, `src/app/globals.css` |
 
 ## Próximos passos sugeridos
 
-1. Configurar `.env.local` e aplicar migrations.
+1. Configurar `.env.local` e aplicar migrations (incluindo `20261212000100_storage.sql`).
 2. Criar o primeiro admin e validar login/perfil inativo.
-3. Compartilhar pastas com a service account e rodar o diagnóstico.
+3. Criar o bucket privado `pdfs` no Supabase Storage e rodar o diagnóstico em Configurações.
 4. Processar PDFs reais de cada grupo e ajustar heurísticas se necessário (com testes).
 5. Testar importação com uma planilha real e conferir o relatório de erros.
 6. Rodar `npm run build`, publicar no Netlify e validar Background Functions.
