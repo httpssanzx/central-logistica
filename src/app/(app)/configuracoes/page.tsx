@@ -46,7 +46,7 @@ export default async function ConfiguracoesPage() {
     );
   }
 
-  const [settings, profilesResult, authorizedResult, jobsResult, logsResult, pending, running, done, failed] =
+  const [settings, profilesResult, authorizedResult, jobsResult, logsResult, pending, running, done, failed, oauthTokensResult] =
     await Promise.all([
       getBusinessSettings(supabase),
       supabase.from("profiles").select("*").order("created_at", { ascending: true }),
@@ -61,7 +61,10 @@ export default async function ConfiguracoesPage() {
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "running"),
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "done"),
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "failed"),
+      supabase.from("app_settings").select("value").eq("key", "google_oauth_tokens").maybeSingle(),
     ]);
+
+  const driveOAuthConnected = Boolean((oauthTokensResult.data as { value?: { refresh_token?: string } } | null)?.value?.refresh_token);
 
   return (
     <>
@@ -86,6 +89,7 @@ export default async function ConfiguracoesPage() {
           >
         }
         driveConfigured={hasDriveEnv()}
+        driveOAuthConnected={driveOAuthConnected}
         workerSecretConfigured={Boolean(process.env.WORKER_SECRET)}
       />
     </>

@@ -40,7 +40,7 @@ export function Drawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-[9999]" role="dialog" aria-modal="true" aria-label={title}>
       <div
         className="absolute inset-0 animate-fade-in bg-slate-900/40 backdrop-blur-[1px]"
         onClick={onClose}

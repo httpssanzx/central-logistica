@@ -485,3 +485,334 @@ export async function checkDriveHealth(): Promise<DriveHealth> {
     errors,
   };
 }
+
+// ============================================================================
+// OAuth2 — para contas pessoais do Google Drive
+// ============================================================================
+
+const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const OAUTH_SCOPE = "https://www.googleapis.com/auth/drive";
+
+interface OAuthTokens {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  scope: string;
+  token_type: string;
+}
+
+interface StoredOAuthTokens {
+  access_token?: string;
+  refresh_token?: string;
+  expires_at?: number;
+  scope?: string;
+}
+
+let oauthTokenCache: { token: string; expiresAt: number } | null = null;
+
+export function buildOAuthAuthorizeUrl(clientId: string, redirectUri: string): string {
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: OAUTH_SCOPE,
+    access_type: "offline",
+    prompt: "consent",
+  });
+  return `${OAUTH_AUTH_URL}?${params.toString()}`;
+}
+
+export async function exchangeCodeForTokens(
+  clientId: string,
+  clientSecret: string,
+  redirectUri: string,
+  code: string,
+): Promise<OAuthTokens> {
+  const response = await fetch(OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: redirectUri,
+      code,
+    }),
+  });
+
+  if (!response.ok) {
+    const details = await response.text();
+    throw new DriveError(response.status, `Falha ao trocar code por token: ${details}`, details);
+  }
+
+  return (await response.json()) as OAuthTokens;
+}
+
+export async function refreshOAuthAccessToken(
+  clientId: string,
+  clientSecret: string,
+  refreshToken: string,
+): Promise<string> {
+  const response = await fetch(OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    }),
+  });
+
+  if (!response.ok) {
+    const details = await response.text();
+    throw new DriveError(response.status, `Falha ao renovar token: ${details}`, details);
+  }
+
+  const data = (await response.json()) as { access_token: string; expires_in: number };
+  oauthTokenCache = {
+    token: data.access_token,
+    expiresAt: Date.now() + data.expires_in * 1000,
+  };
+  return data.access_token;
+}
+
+export async function getStoredOAuthTokens(): Promise<StoredOAuthTokens | null> {
+  try {
+    const { createAdminClient } = await import("./admin");
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("app_settings")
+      .select("value")
+      .eq("key", "google_oauth_tokens")
+      .maybeSingle();
+
+    return (data?.value as StoredOAuthTokens | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function storeOAuthTokens(tokens: StoredOAuthTokens): Promise<void> {
+  const { createAdminClient } = await import("./admin");
+  const admin = createAdminClient();
+  await admin.from("app_settings").upsert({
+    key: "google_oauth_tokens",
+    value: tokens as unknown as Record<string, unknown>,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+export async function clearOAuthTokens(): Promise<void> {
+  const { createAdminClient } = await import("./admin");
+  const admin = createAdminClient();
+  await admin.from("app_settings").delete().eq("key", "google_oauth_tokens");
+}
+
+export async function getOAuthAccessToken(): Promise<string> {
+  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+
+  if (!clientId || !clientSecret) {
+    throw new DriveError(500, "OAuth2 do Google Drive nao configurado. Defina GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET.");
+  }
+
+  // Check cache
+  if (oauthTokenCache && oauthTokenCache.expiresAt > Date.now() + 60_000) {
+    return oauthTokenCache.token;
+  }
+
+  // Load stored tokens
+  const stored = await getStoredOAuthTokens();
+  if (!stored?.refresh_token) {
+    throw new DriveError(401, "Nenhuma conexao OAuth2 encontrada. Clique em 'Conectar Google Drive' nas configuracoes.");
+  }
+
+  // Refresh if needed
+  if (stored.expires_at && stored.expires_at > Date.now() + 60_000 && stored.access_token) {
+    oauthTokenCache = { token: stored.access_token, expiresAt: stored.expires_at };
+    return stored.access_token;
+  }
+
+  const accessToken = await refreshOAuthAccessToken(clientId, clientSecret, stored.refresh_token);
+  await storeOAuthTokens({
+    ...stored,
+    access_token: accessToken,
+    expires_at: Date.now() + 3600 * 1000,
+  });
+  return accessToken;
+}
+
+async function oauthDriveRequest(
+  url: string,
+  init: RequestInit = {},
+  retry = true,
+): Promise<Response> {
+  const accessToken = await getOAuthAccessToken();
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${accessToken}`);
+  const response = await fetch(url, { ...init, headers });
+
+  if (response.status === 401 && retry) {
+    oauthTokenCache = null;
+    return oauthDriveRequest(url, init, false);
+  }
+
+  if (!response.ok) {
+    let details = "";
+    try { details = await response.text(); } catch { /* ignore */ }
+    let message = `Google Drive respondeu ${response.status}.`;
+    try {
+      const parsed = JSON.parse(details) as { error?: { message?: string } };
+      if (parsed.error?.message) message = parsed.error.message;
+    } catch { /* ignore */ }
+    throw new DriveError(response.status, message, details.slice(0, 1000));
+  }
+
+  return response;
+}
+
+export async function oauthListPdfFiles(folderId: string): Promise<DriveFileMeta[]> {
+  const files: DriveFileMeta[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId.replace(/'/g, "")}' in parents and mimeType = 'application/pdf' and trashed = false`,
+      fields: "nextPageToken, files(id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,webViewLink,parents)",
+      pageSize: "1000",
+      includeItemsFromAllDrives: "true",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const response = await oauthDriveRequest(`${DRIVE_V3}/files?${params.toString()}`);
+    const data = (await response.json()) as { files?: DriveFileMeta[]; nextPageToken?: string };
+    files.push(...(data.files ?? []));
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+
+  return files;
+}
+
+export async function oauthUploadBuffer(
+  name: string,
+  mimeType: string,
+  buffer: Buffer,
+  folderId: string,
+): Promise<DriveFileMeta> {
+  const boundary = `central-logistica-${crypto.randomUUID()}`;
+  const metadata = { name, parents: [folderId], mimeType };
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
+    buffer,
+    Buffer.from(`\r\n--${boundary}--`),
+  ]);
+
+  const params = new URLSearchParams({
+    uploadType: "multipart",
+    fields: "id,name,mimeType,size,createdTime,webViewLink,parents",
+    supportsAllDrives: "true",
+  });
+
+  const response = await oauthDriveRequest(`${UPLOAD_V3}/files?${params.toString()}`, {
+    method: "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body: new Uint8Array(body),
+  });
+  return (await response.json()) as DriveFileMeta;
+}
+
+export async function oauthMoveFileToFolder(
+  fileId: string,
+  targetFolderId: string,
+): Promise<void> {
+  const meta = await oauthGetFileMeta(fileId);
+  const currentParents = meta.parents ?? [];
+  const removeParents = currentParents.filter((id) => id !== targetFolderId);
+
+  const params = new URLSearchParams({
+    addParents: targetFolderId,
+    fields: "id,parents",
+    supportsAllDrives: "true",
+  });
+  if (removeParents.length > 0) params.set("removeParents", removeParents.join(","));
+
+  await oauthDriveRequest(`${DRIVE_V3}/files/${encodeURIComponent(fileId)}?${params.toString()}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+}
+
+export async function oauthGetFileMeta(fileId: string): Promise<DriveFileMeta> {
+  const params = new URLSearchParams({
+    fields: "id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,webViewLink,parents,trashed,capabilities(canAddChildren,canEdit)",
+    supportsAllDrives: "true",
+  });
+  const response = await oauthDriveRequest(`${DRIVE_V3}/files/${encodeURIComponent(fileId)}?${params.toString()}`);
+  return (await response.json()) as DriveFileMeta;
+}
+
+export async function oauthDownloadFileBuffer(fileId: string): Promise<Buffer> {
+  const params = new URLSearchParams({ alt: "media", supportsAllDrives: "true" });
+  const response = await oauthDriveRequest(`${DRIVE_V3}/files/${encodeURIComponent(fileId)}?${params.toString()}`);
+  const arrayBuffer = await response.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+export async function oauthTrashFile(fileId: string): Promise<void> {
+  await oauthDriveRequest(`${DRIVE_V3}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trashed: true }),
+  });
+}
+
+export async function oauthConvertPdfToText(
+  buffer: Buffer,
+  fileName: string,
+  ocr: boolean,
+): Promise<string> {
+  const config = getDriveConfig();
+  const boundary = `central-logistica-${crypto.randomUUID()}`;
+  const parentFolder = config.tempFolderId ?? config.entradaFolderId;
+  const metadata = {
+    title: `tmp-${fileName}`,
+    mimeType: "application/pdf",
+    parents: [{ id: parentFolder }],
+  };
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`),
+    buffer,
+    Buffer.from(`\r\n--${boundary}--`),
+  ]);
+
+  const params = new URLSearchParams({
+    uploadType: "multipart",
+    convert: "true",
+    ocr: String(ocr),
+    supportsAllDrives: "true",
+    supportsTeamDrives: "true",
+  });
+
+  const insertResponse = await oauthDriveRequest(`${UPLOAD_V2}/files?${params.toString()}`, {
+    method: "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body: new Uint8Array(body),
+  });
+  const doc = (await insertResponse.json()) as { id: string };
+
+  try {
+    const exportResponse = await oauthDriveRequest(
+      `${DRIVE_V3}/files/${encodeURIComponent(doc.id)}/export?mimeType=text%2Fplain`,
+    );
+    return await exportResponse.text();
+  } finally {
+    try { await oauthTrashFile(doc.id); } catch { /* ignore */ }
+  }
+}
+
+export function hasOAuthConfig(): boolean {
+  return Boolean(process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET);
+}

@@ -5,8 +5,16 @@ import {
   convertPdfToText,
   downloadFileBuffer,
   getFileMeta,
+  hasOAuthConfig,
   listPdfFiles,
   moveFileToProcessed,
+  oauthConvertPdfToText,
+  oauthDownloadFileBuffer,
+  oauthGetFileMeta,
+  oauthListPdfFiles,
+  oauthMoveFileToFolder,
+  oauthTrashFile,
+  trashFile,
   DriveError,
 } from "./google-drive";
 import { getDriveConfig } from "../env";
@@ -63,6 +71,23 @@ export interface DrainResult {
   results: ProcessResult[];
 }
 
+/** Try a service-account operation, fall back to OAuth2 if it fails and OAuth is configured. */
+async function withOAuthFallback<T>(
+  saFn: () => Promise<T>,
+  oauthFn: () => Promise<T>,
+  context = "operacao",
+): Promise<T> {
+  try {
+    return await saFn();
+  } catch (error) {
+    if (hasOAuthConfig()) {
+      console.warn(`Service account falhou para ${context}, tentando OAuth2...`);
+      return await oauthFn();
+    }
+    throw error;
+  }
+}
+
 async function extractLocalPdfText(buffer: Buffer): Promise<string> {
   try {
     const module = await import("pdf-parse/lib/pdf-parse.js");
@@ -87,7 +112,11 @@ async function extractTextSmart(
   if (!nfdNeedsOcr(text)) return { text, source, warnings };
 
   try {
-    const converted = await convertPdfToText(buffer, fileName, false);
+    const converted = await withOAuthFallback(
+      () => convertPdfToText(buffer, fileName, false),
+      () => oauthConvertPdfToText(buffer, fileName, false),
+      "conversao Drive",
+    );
     if (!nfdNeedsOcr(converted)) {
       return { text: converted, source: "conversao_drive", warnings };
     }
@@ -100,7 +129,11 @@ async function extractTextSmart(
   }
 
   try {
-    const ocrText = await convertPdfToText(buffer, fileName, true);
+    const ocrText = await withOAuthFallback(
+      () => convertPdfToText(buffer, fileName, true),
+      () => oauthConvertPdfToText(buffer, fileName, true),
+      "OCR Drive",
+    );
     if (!nfdNeedsOcr(ocrText)) {
       return { text: ocrText, source: "ocr_drive", warnings };
     }
@@ -196,7 +229,14 @@ async function moveToProcessedSafe(
   documentId: string,
 ): Promise<void> {
   try {
-    await moveFileToProcessed(fileId);
+    await withOAuthFallback(
+      () => moveFileToProcessed(fileId),
+      () => {
+        const config = getDriveConfig();
+        return oauthMoveFileToFolder(fileId, config.processadosFolderId);
+      },
+      "mover para processados",
+    );
     await admin
       .from("documents")
       .update({
@@ -414,7 +454,11 @@ async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> 
   await updateDocumentStatus(admin, document.id, "processando");
   await addNfdEvent(admin, nfd.id, job.id, "processando", "Leitura do PDF iniciada.");
 
-  const buffer = await downloadFileBuffer(fileId);
+  const buffer = await withOAuthFallback(
+    () => downloadFileBuffer(fileId),
+    () => oauthDownloadFileBuffer(fileId),
+    "download do PDF",
+  );
   if (buffer.length === 0) {
     throw new Error("Arquivo do Drive retornou vazio.");
   }
@@ -578,7 +622,11 @@ export async function syncDriveDocuments(options: {
 } = {}): Promise<SyncResult> {
   const admin = options.client ?? createAdminClient();
   const config = getDriveConfig();
-  const files = await listPdfFiles(config.entradaFolderId);
+  const files = await withOAuthFallback(
+    () => listPdfFiles(config.entradaFolderId),
+    () => oauthListPdfFiles(config.entradaFolderId),
+    "listar PDFs do Drive",
+  );
 
   let newDocuments = 0;
   let newNfds = 0;
@@ -789,8 +837,12 @@ export async function importOriginalToDrive(
           "DRIVE_FOLDER_IMPORTACOES_ID não configurado; o arquivo original não foi enviado ao Drive.",
       };
     }
-    const { uploadBuffer } = await import("./google-drive");
-    const uploaded = await uploadBuffer(fileName, mimeType, buffer, folderId);
+    const { uploadBuffer, oauthUploadBuffer } = await import("./google-drive");
+    const uploaded = await withOAuthFallback(
+      () => uploadBuffer(fileName, mimeType, buffer, folderId),
+      () => oauthUploadBuffer(fileName, mimeType, buffer, folderId),
+      "upload para Drive",
+    );
     await admin.from("documents").insert({
       drive_file_id: uploaded.id,
       drive_folder_id: folderId,

@@ -49,6 +49,7 @@ interface SettingsWorkspaceProps {
   queueCounts: { pending: number; running: number; done: number; failed: number };
   logs: Array<ActivityLogRow & { profiles?: { full_name: string; email: string } | null }>;
   driveConfigured: boolean;
+  driveOAuthConnected: boolean;
   workerSecretConfigured: boolean;
 }
 
@@ -70,6 +71,7 @@ export function SettingsWorkspace({
   queueCounts,
   logs,
   driveConfigured,
+  driveOAuthConnected,
   workerSecretConfigured,
 }: SettingsWorkspaceProps) {
   const router = useRouter();
@@ -352,6 +354,44 @@ export function SettingsWorkspace({
       setSettingUpDrive(false);
     }
   }
+
+  async function connectOAuthDrive() {
+    try {
+      const response = await fetch("/api/drive/oauth/authorize");
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? "Falha ao iniciar conexao OAuth2.");
+      }
+      // Redirect the whole page to Google
+      if (response.redirected) {
+        window.location.href = response.url;
+      }
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Nao foi possivel conectar",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  }
+
+  async function disconnectOAuthDrive() {
+    try {
+      const response = await fetch("/api/drive/oauth/disconnect", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Falha ao desconectar.");
+      toast({ tone: "success", title: "Drive desconectado." });
+      setOAuthConnected(false);
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Nao foi possivel desconectar",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  }
+
+  const [oauthConnected, setOAuthConnected] = React.useState(driveOAuthConnected);
 
   const filteredLogs = logFilter.trim()
     ? logs.filter((log) =>
@@ -738,9 +778,20 @@ export function SettingsWorkspace({
           <Card>
             <CardHeader>
               <CardTitle>Google Drive</CardTitle>
-              <Button variant="secondary" size="sm" onClick={testDrive} loading={healthLoading}>
-                Testar conexão
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" onClick={testDrive} loading={healthLoading}>
+                  Testar conexão
+                </Button>
+                {!oauthConnected ? (
+                  <Button variant="primary" size="sm" onClick={connectOAuthDrive}>
+                    Conectar Drive Pessoal
+                  </Button>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={disconnectOAuthDrive}>
+                    Desconectar
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <StatusLine
@@ -831,8 +882,15 @@ export function SettingsWorkspace({
               />
               <StatusLine
                 ok={driveConfigured}
-                label="Google Drive"
+                label="Google Drive (service account)"
                 description={driveConfigured ? "Configurado" : "Pendente de configuração"}
+              />
+              <StatusLine
+                ok={oauthConnected}
+                label="Google Drive (conta pessoal)"
+                description={
+                  oauthConnected ? "Conectado via OAuth2" : "Nao conectado — use o botao acima"
+                }
               />
               <StatusLine
                 ok={workerSecretConfigured}

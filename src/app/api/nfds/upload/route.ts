@@ -1,5 +1,5 @@
 import { requireUser, errorResponse } from "@/lib/server/auth";
-import { uploadBuffer } from "@/lib/server/google-drive";
+import { uploadBuffer, hasOAuthConfig, oauthUploadBuffer } from "@/lib/server/google-drive";
 import { createAdminClient } from "@/lib/server/admin";
 import { classifyNfdGroup } from "@/lib/core/nfd";
 
@@ -27,27 +27,45 @@ export async function POST(request: Request) {
     const { getDriveConfig } = await import("@/lib/env");
     const config = getDriveConfig();
 
-    // Upload to Drive entrada folder
+    // Upload to Drive entrada folder — try service account first, OAuth2 as fallback
     let driveFile: { id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; webViewLink?: string };
     try {
       driveFile = await uploadBuffer(file.name, file.type, buffer, config.entradaFolderId);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "";
-      if (
+      const isServiceAccountBlocked =
         msg.includes("storage quota") ||
         msg.includes("storageQuota") ||
         msg.includes("not a Google Account") ||
-        msg.includes("403")
-      ) {
+        msg.includes("403") ||
+        msg.includes("forbidden");
+
+      if (isServiceAccountBlocked && hasOAuthConfig()) {
+        try {
+          driveFile = await oauthUploadBuffer(
+            file.name,
+            file.type,
+            buffer,
+            config.entradaFolderId,
+          );
+        } catch (oauthError) {
+          return Response.json(
+            {
+              error: "Falha ao enviar para o Drive (service account bloqueada, OAuth2 também falhou).",
+              details: { serviceAccount: msg, oauth: oauthError instanceof Error ? oauthError.message : String(oauthError) },
+            },
+            { status: 403 },
+          );
+        }
+      } else {
         return Response.json(
           {
-            error: "A service account nao pode acessar pastas pessoais do Drive. Solucao: crie uma Shared Drive no Google Drive, mova a pasta de entrada para ela, adicione a service account como Membro (Gerenciador) e atualize DRIVE_FOLDER_ENTRADA_ID com o ID da pasta na Shared Drive.",
+            error: "Falha ao enviar para o Google Drive.",
             details: msg,
           },
-          { status: 403 },
+          { status: 500 },
         );
       }
-      throw error;
     }
 
     // Register in database
@@ -76,8 +94,10 @@ export async function POST(request: Request) {
     if (docError || !document) {
       // Try to clean up the Drive file
       try {
-        const { trashFile } = await import("@/lib/server/google-drive");
-        await trashFile(driveFile.id);
+        const { trashFile, oauthTrashFile } = await import("@/lib/server/google-drive");
+        await trashFile(driveFile.id).catch(async () => {
+          if (hasOAuthConfig()) await oauthTrashFile(driveFile.id);
+        });
       } catch {
         // ignore cleanup error
       }
