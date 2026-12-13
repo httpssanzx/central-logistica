@@ -287,6 +287,43 @@ export async function moveFileToProcessed(fileId: string): Promise<void> {
   await moveFileToFolder(fileId, config.processadosFolderId);
 }
 
+export async function createRootFolder(name: string): Promise<DriveFileMeta> {
+  const config = getDriveConfig();
+  const metadata = {
+    name,
+    mimeType: "application/vnd.google-apps.folder",
+    parents: ["root"],
+  };
+  const body = JSON.stringify(metadata);
+
+  const response = await driveRequest(config, `${DRIVE_V3}/files?supportsAllDrives=true`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+  return (await response.json()) as DriveFileMeta;
+}
+
+export async function shareFolderWith(
+  fileId: string,
+  userEmail: string,
+  role: "writer" | "reader" | "fileOrganizer" = "writer",
+): Promise<void> {
+  const config = getDriveConfig();
+  const body = JSON.stringify({
+    type: "user",
+    role,
+    emailAddress: userEmail,
+    sendNotificationEmail: true,
+  });
+
+  await driveRequest(config, `${DRIVE_V3}/files/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+}
+
 export async function trashFile(fileId: string): Promise<void> {
   const config = getDriveConfig();
   await driveRequest(config, `${DRIVE_V3}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {

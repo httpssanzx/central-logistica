@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   FolderCheck,
+  FolderPlus,
   ListChecks,
   PlayCircle,
   Plug,
@@ -105,6 +106,7 @@ export function SettingsWorkspace({
     errors: string[];
   } | null>(null);
   const [healthLoading, setHealthLoading] = React.useState(false);
+  const [settingUpDrive, setSettingUpDrive] = React.useState(false);
 
   const [logFilter, setLogFilter] = React.useState("");
 
@@ -311,6 +313,43 @@ export function SettingsWorkspace({
       });
     } finally {
       setHealthLoading(false);
+    }
+  }
+
+  async function setupDriveFolders() {
+    setSettingUpDrive(true);
+    try {
+      const response = await fetch("/api/drive/setup-shared-folder", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Falha ao criar pastas.");
+      toast({
+        tone: "success",
+        title: "Pastas criadas e compartilhadas!",
+        description: `Copie os IDs para as variaveis de ambiente do Netlify:\nEntrada: ${data.entradaFolderId}\nProcessados: ${data.processadosFolderId}`,
+      });
+      // Show folder links in a follow-up way
+      setTimeout(() => {
+        if (data.entradaLink && data.processadosLink) {
+          toast({
+            tone: "success",
+            title: "Pastas criadas!",
+            description: `Entrada: ${data.entradaFolderId}\nProcessados: ${data.processadosFolderId}`,
+          });
+          // Open links in new tabs
+          window.open(data.entradaLink, "_blank");
+          window.open(data.processadosLink, "_blank");
+        }
+      }, 500);
+      // Refresh health check
+      await testDrive();
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Nao foi possivel criar pastas",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setSettingUpDrive(false);
     }
   }
 
@@ -756,12 +795,26 @@ export function SettingsWorkspace({
                       ))}
                     </div>
                   )}
+
+                  {health && !health.ok && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={setupDriveFolders}
+                      loading={settingUpDrive}
+                      className="w-full"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                      Criar pastas automaticamente no Drive
+                    </Button>
+                  )}
                 </>
               )}
 
               <p className="text-[11px] text-slate-400">
-                Compartilhe as pastas de entrada, processados e importações com o e-mail da
-                service account como Editor. Consulte GOOGLE_DRIVE.md.
+                Se as pastas nao forem acessiveis, clique no botao acima para cria-las
+                automaticamente na conta da service account e compartilhar com voce.
+                Depois, copie os IDs para as variaveis de ambiente do Netlify.
               </p>
             </CardContent>
           </Card>
