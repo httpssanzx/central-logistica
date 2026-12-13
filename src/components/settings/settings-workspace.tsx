@@ -109,6 +109,47 @@ export function SettingsWorkspace({
   } | null>(null);
   const [healthLoading, setHealthLoading] = React.useState(false);
   const [settingUpDrive, setSettingUpDrive] = React.useState(false);
+  const [serviceAccountJson, setServiceAccountJson] = React.useState("");
+  const [savingSa, setSavingSa] = React.useState(false);
+  const [saStatus, setSaStatus] = React.useState<"idle" | "ok" | "error">("idle");
+
+  async function loadServiceAccount() {
+    try {
+      const res = await fetch("/api/settings/service-account");
+      if (res.ok) {
+        const data = await res.json();
+        setServiceAccountJson(data.json || "");
+      }
+    } catch { /* ignore */ }
+  }
+
+  async function saveServiceAccount() {
+    setSavingSa(true);
+    setSaStatus("idle");
+    try {
+      const res = await fetch("/api/settings/service-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ json: serviceAccountJson }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? "Falha ao salvar.");
+      }
+      setSaStatus("ok");
+      toast({ tone: "success", title: "Service account salva no banco" });
+      router.refresh();
+    } catch (error) {
+      setSaStatus("error");
+      toast({
+        tone: "error",
+        title: "Nao foi possivel salvar",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setSavingSa(false);
+    }
+  }
 
   const [logFilter, setLogFilter] = React.useState("");
 
@@ -400,6 +441,10 @@ export function SettingsWorkspace({
           .includes(logFilter.toLowerCase()),
       )
     : logs;
+
+  React.useEffect(() => {
+    if (tab === "integracoes") loadServiceAccount();
+  }, [tab]);
 
   return (
     <>
@@ -803,6 +848,37 @@ export function SettingsWorkspace({
                     : "Faltam variáveis GOOGLE_* ou DRIVE_FOLDER_* no ambiente."
                 }
               />
+
+              <div className="space-y-2">
+                <Label htmlFor="sa-json">Service Account JSON</Label>
+                <textarea
+                  id="sa-json"
+                  rows={8}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-mono leading-relaxed text-slate-700 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  placeholder='Cole aqui o JSON da service account (ex: {"type":"service_account",...})'
+                  value={serviceAccountJson}
+                  onChange={(e) => { setServiceAccountJson(e.target.value); setSaStatus("idle"); }}
+                />
+                <p className="text-[10px] text-slate-400">
+                  Se o JSON estiver salvo no banco, ele é usado automaticamente — não precisa mais da variável GOOGLE_SERVICE_ACCOUNT_JSON no Netlify.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    loading={savingSa}
+                    onClick={saveServiceAccount}
+                  >
+                    Salvar service account
+                  </Button>
+                  {saStatus === "ok" && (
+                    <span className="text-[11px] text-emerald-700">Salvo!</span>
+                  )}
+                  {saStatus === "error" && (
+                    <span className="text-[11px] text-red-600">Erro ao salvar</span>
+                  )}
+                </div>
+              </div>
 
               {health && (
                 <>
