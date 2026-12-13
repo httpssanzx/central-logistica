@@ -33,10 +33,15 @@ export async function POST(request: Request) {
       driveFile = await uploadBuffer(file.name, file.type, buffer, config.entradaFolderId);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "";
-      if (msg.includes("storage quota") || msg.includes("storageQuota")) {
+      if (
+        msg.includes("storage quota") ||
+        msg.includes("storageQuota") ||
+        msg.includes("not a Google Account") ||
+        msg.includes("403")
+      ) {
         return Response.json(
           {
-            error: "A service account nao tem cota de armazenamento proprio. Compartilhe a pasta de entrada do Drive com o e-mail da service account (permissao de Editor), ou use uma Shared Drive.",
+            error: "A service account nao pode acessar pastas pessoais do Drive. Solucao: crie uma Shared Drive no Google Drive, mova a pasta de entrada para ela, adicione a service account como Membro (Gerenciador) e atualize DRIVE_FOLDER_ENTRADA_ID com o ID da pasta na Shared Drive.",
             details: msg,
           },
           { status: 403 },

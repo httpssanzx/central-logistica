@@ -101,7 +101,7 @@ async function getAccessToken(config: DriveConfig): Promise<string> {
     const details = await response.text();
     throw new DriveError(
       response.status,
-      "Falha ao autenticar no Google Drive. Confira a service account e compartilhe as pastas com ela.",
+      "Falha ao autenticar no Google Drive. Verifique a service account. Se o dominio bloquear contas externas, use uma Shared Drive e adicione a service account como Membro (Gerenciador).",
       details,
     );
   }
@@ -326,6 +326,7 @@ export async function convertPdfToText(
     convert: "true",
     ocr: String(ocr),
     supportsAllDrives: "true",
+    supportsTeamDrives: "true",
   });
 
   const insertResponse = await driveRequest(config, `${UPLOAD_V2}/files?${params.toString()}`, {
@@ -427,7 +428,15 @@ export async function checkDriveHealth(): Promise<DriveHealth> {
         accessible: false,
         error: error instanceof Error ? error.message : "Sem acesso.",
       });
-      errors.push(`Pasta ${entry.key}: acesso negado ou ID inválido.`);
+      if (error instanceof Error && error.message.includes("not found")) {
+        errors.push(`Pasta ${entry.key}: ID invalido ou pasta nao existe.`);
+      } else if (error instanceof Error && error.message.includes("not a Google Account")) {
+        errors.push(
+          `Pasta ${entry.key}: a service account nao pode acessar pastas pessoais. Use uma Shared Drive.`,
+        );
+      } else {
+        errors.push(`Pasta ${entry.key}: acesso negado ou ID invalido.`);
+      }
     }
   }
 
