@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Download, RefreshCw, RotateCcw } from "lucide-react";
+import { Download, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 
@@ -40,6 +40,34 @@ export function NfdDetailActions({
     }
   }
 
+  async function removeNfd() {
+    const confirmed = window.confirm(
+      "Tem certeza que deseja excluir esta NFD? O PDF e todos os dados serão removidos permanentemente.",
+    );
+    if (!confirmed) return;
+
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/nfds/${nfdId}`, { method: "DELETE" });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Falha ao excluir.");
+      toast({
+        tone: "success",
+        title: "NFD excluída",
+        description: "A NFD e seu documento foram removidos.",
+      });
+      router.push("/nfds");
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Não foi possível excluir",
+        description: error instanceof Error ? error.message : "Tente novamente.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="flex flex-wrap gap-2">
       {storagePath && (
@@ -52,6 +80,9 @@ export function NfdDetailActions({
       )}
       <Button variant="secondary" onClick={reprocess} loading={loading}>
         <RotateCcw className="h-4 w-4" /> Reprocessar
+      </Button>
+      <Button variant="ghost" size="icon" onClick={removeNfd} title="Excluir NFD" disabled={loading}>
+        <Trash2 className="h-4 w-4 text-red-500" />
       </Button>
       <Button variant="ghost" size="icon" onClick={() => router.refresh()} title="Atualizar">
         <RefreshCw className="h-4 w-4" />

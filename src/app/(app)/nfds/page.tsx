@@ -8,6 +8,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { NfdStatusBadge, SegmentBadge } from "@/components/status-badge";
 import { NfdActions } from "@/components/nfds/nfd-actions";
+import { NfdDeleteButton } from "@/components/nfds/nfd-delete-button";
 import { formatCents } from "@/lib/core/money";
 import { formatDateBR } from "@/lib/utils";
 import type { NfdRow } from "@/lib/types";
@@ -161,9 +162,19 @@ export default async function NfdsPage({
                         >
                           <FileText className="h-4 w-4" />
                         </a>
+                        <NfdDeleteButton nfdId={nfd.id} />
                       </div>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <div className="flex justify-end gap-1">
+                        <Link
+                          href={`/nfds/${nfd.id}`}
+                          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          title="Abrir NFD"
+                        >
+                          <FileText className="h-4 w-4" />
+                        </Link>
+                        <NfdDeleteButton nfdId={nfd.id} />
+                      </div>
                     )}
                   </TD>
                 </TR>

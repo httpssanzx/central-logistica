@@ -38,7 +38,14 @@ export async function PATCH(
       .select("id, custom_status, notes")
       .single();
 
-    if (error || !data) {
+    if (error) {
+      console.error("Erro ao atualizar status customizado:", error);
+      return Response.json(
+        { error: `Falha ao atualizar: ${error.message}` },
+        { status: 500 },
+      );
+    }
+    if (!data) {
       return Response.json({ error: "NFD não encontrada." }, { status: 404 });
     }
 

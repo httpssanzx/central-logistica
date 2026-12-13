@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/server/admin";
 import { normalizeClientName, normalizeNfdNumber } from "@/lib/core/nfd";
 import { logActivity } from "@/lib/server/settings";
+import { downloadPdf, deletePdf, getStorageBucket } from "@/lib/server/storage";
 
 interface PatchBody {
   nfdNumber?: string;
@@ -126,6 +127,66 @@ export async function PATCH(
 
     const { data: updated } = await supabase.from("nfds").select("*").eq("id", id).single();
     return Response.json({ nfd: updated });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const context = await requireUser();
+    const { id } = await params;
+
+    const admin = createAdminClient();
+
+    // Busca NFD com documento vinculado
+    const { data: nfd, error: nfdError } = await admin
+      .from("nfds")
+      .select("id, document_id")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (nfdError || !nfd) {
+      return Response.json({ error: "NFD não encontrada." }, { status: 404 });
+    }
+
+    const row = nfd as { id: string; document_id: string | null };
+
+    // Se houver documento, apaga o PDF do storage primeiro
+    if (row.document_id) {
+      const { data: doc } = await admin
+        .from("documents")
+        .select("id, storage_path")
+        .eq("id", row.document_id)
+        .maybeSingle();
+
+      const docRow = doc as { id: string; storage_path: string | null } | null;
+      if (docRow?.storage_path) {
+        try {
+          await deletePdf(docRow.storage_path);
+        } catch {
+          // continua mesmo se o PDF já não existir no storage
+        }
+      }
+
+      await admin.from("documents").delete().eq("id", row.document_id);
+    }
+
+    await admin.from("nfd_processing_events").delete().eq("nfd_id", id);
+    await admin.from("nfds").delete().eq("id", id);
+
+    await logActivity(admin, {
+      userId: context.userId,
+      action: "nfds.deletada",
+      entityType: "nfd",
+      entityId: id,
+      details: {},
+    });
+
+    return Response.json({ ok: true });
   } catch (error) {
     return errorResponse(error);
   }
