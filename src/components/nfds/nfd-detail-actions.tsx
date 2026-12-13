@@ -8,10 +8,10 @@ import { useToast } from "@/components/ui/toast";
 
 export function NfdDetailActions({
   nfdId,
-  fileId,
+  storagePath,
 }: {
   nfdId: string;
-  fileId: string | null;
+  storagePath: string | null;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -42,9 +42,9 @@ export function NfdDetailActions({
 
   return (
     <div className="flex flex-wrap gap-2">
-      {fileId && (
+      {storagePath && (
         <a
-          href={`/api/drive/file/${fileId}?download=1`}
+          href={`/api/storage/download/${encodeURIComponent(storagePath)}?download=1`}
           className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50"
         >
           <Download className="h-4 w-4" /> Baixar PDF

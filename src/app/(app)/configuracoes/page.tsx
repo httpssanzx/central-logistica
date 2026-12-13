@@ -4,7 +4,7 @@ import { getBusinessSettings } from "@/lib/server/settings";
 import { PageHeader } from "@/components/ui/page";
 import { Card } from "@/components/ui/card";
 import { SettingsWorkspace } from "@/components/settings/settings-workspace";
-import { hasDriveEnv } from "@/lib/env";
+import { listPdfs } from "@/lib/server/storage";
 import type { ActivityLogRow, JobRow, Profile } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function ConfiguracoesPage() {
     );
   }
 
-  const [settings, profilesResult, authorizedResult, jobsResult, logsResult, pending, running, done, failed, oauthTokensResult] =
+  const [settings, profilesResult, authorizedResult, jobsResult, logsResult, pending, running, done, failed, storageCheck] =
     await Promise.all([
       getBusinessSettings(supabase),
       supabase.from("profiles").select("*").order("created_at", { ascending: true }),
@@ -61,10 +61,8 @@ export default async function ConfiguracoesPage() {
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "running"),
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "done"),
       supabase.from("processing_jobs").select("*", { count: "exact", head: true }).eq("status", "failed"),
-      supabase.from("app_settings").select("value").eq("key", "google_oauth_tokens").maybeSingle(),
+      listPdfs("entrada").then(() => true).catch(() => false),
     ]);
-
-  const driveOAuthConnected = Boolean((oauthTokensResult.data as { value?: { refresh_token?: string } } | null)?.value?.refresh_token);
 
   return (
     <>
@@ -88,8 +86,7 @@ export default async function ConfiguracoesPage() {
             ActivityLogRow & { profiles?: { full_name: string; email: string } | null }
           >
         }
-        driveConfigured={hasDriveEnv()}
-        driveOAuthConnected={driveOAuthConnected}
+        storageConfigured={storageCheck}
         workerSecretConfigured={Boolean(process.env.WORKER_SECRET)}
       />
     </>

@@ -36,7 +36,7 @@ export default async function NfdsPage({
   const supabase = await createSupabaseServerClient();
   let query = supabase
     .from("nfds")
-    .select("*, document:documents(drive_file_id)", { count: "exact" });
+    .select("*, document:documents(storage_path)", { count: "exact" });
 
   if (q) {
     query = query.or(
@@ -93,7 +93,7 @@ export default async function NfdsPage({
         <EmptyState
           icon={<FileText className="h-5 w-5" />}
           title="Nenhuma NFD encontrada"
-          description="Coloque os PDFs na pasta de entrada do Google Drive e use Sincronizar Drive. O processamento acontece na fila em segundo plano."
+          description="Envie PDFs pela pagina ou use Sincronizar para importar do armazenamento."
         />
       ) : (
         <TableContainer>
@@ -143,7 +143,7 @@ export default async function NfdsPage({
                     )}
                   </TD>
                   <TD className="text-right">
-                    {nfd.document?.drive_file_id ? (
+                    {nfd.document?.storage_path ? (
                       <div className="flex justify-end gap-1">
                         <Link
                           href={`/nfds/${nfd.id}`}
@@ -153,7 +153,7 @@ export default async function NfdsPage({
                           <FileText className="h-4 w-4" />
                         </Link>
                         <a
-                          href={`/api/drive/file/${nfd.document.drive_file_id}?download=1`}
+                          href={`/api/storage/download/${encodeURIComponent(nfd.document.storage_path)}?download=1`}
                           className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                           title="Baixar PDF"
                         >

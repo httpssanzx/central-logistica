@@ -1,6 +1,6 @@
 import { requireUser, errorResponse } from "@/lib/server/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { updateCharge } from "@/lib/server/charges-service";
+import { createCharge, updateCharge, deleteCharge } from "@/lib/server/charges-service";
 import { chargePayloadSchema } from "@/lib/validation";
 
 export async function GET(
@@ -65,3 +65,32 @@ export async function PATCH(
     return errorResponse(error);
   }
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const context = await requireUser();
+    const { id } = await params;
+    const supabase = await createSupabaseServerClient();
+
+    // Verify charge exists first
+    const { data: existing } = await supabase
+      .from("charges")
+      .select("id, nf_text")
+      .eq("id", id)
+      .single();
+
+    if (!existing) {
+      return Response.json({ error: "Cobrança não encontrada." }, { status: 404 });
+    }
+
+    await deleteCharge(supabase, context.userId, id);
+
+    return Response.json({ ok: true });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+

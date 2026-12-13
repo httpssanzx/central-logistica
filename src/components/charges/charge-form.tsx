@@ -18,6 +18,7 @@ interface ChargeFormProps {
   palletUnitCents: number;
   onClose: () => void;
   onSaved: (charge?: ChargeRow) => void;
+  onDelete?: () => void;
 }
 
 interface NhbEntry {
@@ -50,6 +51,7 @@ export function ChargeForm({
   palletUnitCents,
   onClose,
   onSaved,
+  onDelete,
 }: ChargeFormProps) {
   const { toast } = useToast();
   const [nfText, setNfText] = React.useState("");
@@ -195,7 +197,18 @@ export function ChargeForm({
       description="As mensagens são recalculadas automaticamente com base nas regras da operação."
       widthClassName="max-w-2xl"
       footer={
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-start gap-2">
+          {initial && onDelete && (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              onClick={onDelete}
+              disabled={saving}
+            >
+              <Trash2 className="h-4 w-4" /> Excluir
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>

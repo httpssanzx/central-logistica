@@ -57,7 +57,7 @@ export default async function DocumentosPage({
     <>
       <PageHeader
         title="Documentos"
-        description="Todos os arquivos vinculados à operação. Os PDFs permanecem no Google Drive e são servidos pelo sistema."
+        description="Todos os arquivos vinculados à operação. Os PDFs ficam armazenados no Supabase Storage."
       />
 
       <form className="mb-4 flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-card sm:flex-row sm:items-center">
@@ -86,7 +86,7 @@ export default async function DocumentosPage({
         <EmptyState
           icon={<FolderOpen className="h-5 w-5" />}
           title="Nenhum documento encontrado"
-          description="Sincronize a pasta de entrada do Drive ou importe uma planilha para começar."
+          description="Envie PDFs pela página de NFDs ou importe uma planilha para comecar."
         />
       ) : (
         <TableContainer>
@@ -144,24 +144,28 @@ export default async function DocumentosPage({
                       {formatDateBR(doc.created_at)}
                     </TD>
                     <TD>
-                      <div className="flex justify-end gap-1">
-                        <a
-                          href={`/api/drive/file/${doc.drive_file_id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          title="Visualizar"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
-                        <a
-                          href={`/api/drive/file/${doc.drive_file_id}?download=1`}
-                          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          title="Baixar"
-                        >
-                          <Download className="h-4 w-4" />
-                        </a>
-                      </div>
+                      {doc.storage_path ? (
+                        <div className="flex justify-end gap-1">
+                          <a
+                            href={`/api/storage/download/${encodeURIComponent(doc.storage_path)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            title="Visualizar"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </a>
+                          <a
+                            href={`/api/storage/download/${encodeURIComponent(doc.storage_path)}?download=1`}
+                            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            title="Baixar"
+                          >
+                            <Download className="h-4 w-4" />
+                          </a>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </TD>
                   </TR>
                 );

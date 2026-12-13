@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Send,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -81,6 +82,8 @@ export function ChargesWorkspace({
   const [detailTab, setDetailTab] = React.useState<DetailTab>("mensagens");
   const [actionLoading, setActionLoading] = React.useState(false);
   const [confirmIssue, setConfirmIssue] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<ChargeRow | null>(null);
   const [pdfLoading, setPdfLoading] = React.useState(false);
 
   const totalPages = React.useMemo(() => Math.max(1, Math.ceil(total / pageSize)), [total, pageSize]);
@@ -195,6 +198,36 @@ export function ChargesWorkspace({
       });
     } finally {
       setPdfLoading(false);
+    }
+  }
+
+  async function confirmDeleteCharge() {
+    if (!deleteTarget) return;
+    setActionLoading(true);
+    try {
+      const response = await fetch(`/api/charges/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Falha ao excluir.");
+
+      setCharges((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      setTotal((t) => t - 1);
+      if (detail?.id === deleteTarget.id) {
+        setDetailOpen(false);
+        setDetail(null);
+      }
+      setDeleteTarget(null);
+      setConfirmDelete(false);
+      toast({ tone: "success", title: "Cobranca excluida" });
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Nao foi possivel excluir",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
     }
   }
 
@@ -358,6 +391,17 @@ export function ChargesWorkspace({
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTarget(charge);
+                          setConfirmDelete(true);
+                        }}
+                        className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        title="Excluir cobranca"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                       <a
                         href={`/api/charges/${charge.id}/pdf`}
                         className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
@@ -415,7 +459,7 @@ export function ChargesWorkspace({
         widthClassName="max-w-3xl"
         footer={
           detail ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-start gap-2">
               <div className="flex gap-2">
                 {detail.status === "falta_cobrar" && (
                   <Button
@@ -440,6 +484,17 @@ export function ChargesWorkspace({
                 )}
               </div>
               <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteTarget(detail);
+                    setConfirmDelete(true);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-50"
+                  title="Excluir cobranca"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Excluir
+                </button>
                 <a
                   href={`/api/charges/${detail.id}/pdf`}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -676,6 +731,21 @@ export function ChargesWorkspace({
         onClose={() => setConfirmIssue(false)}
       />
 
+      <ConfirmDialog
+        open={confirmDelete && Boolean(deleteTarget)}
+        title="Excluir cobranca?"
+        description={
+          deleteTarget
+            ? `Esta acao remove permanentemente a cobranca "${deleteTarget.nf_text}" e todos os seus eventos e rateios.`
+            : ""
+        }
+        confirmLabel="Excluir"
+        loading={actionLoading}
+        tone="danger"
+        onConfirm={confirmDeleteCharge}
+        onClose={() => { setConfirmDelete(false); setDeleteTarget(null); }}
+      />
+
       <ChargeForm
         open={formOpen}
         initial={formInitial}
@@ -692,6 +762,13 @@ export function ChargesWorkspace({
             }
           }
           setFormOpen(false);
+        }}
+        onDelete={() => {
+          setFormOpen(false);
+          if (formInitial) {
+            setDeleteTarget(formInitial);
+            setConfirmDelete(true);
+          }
         }}
       />
     </>

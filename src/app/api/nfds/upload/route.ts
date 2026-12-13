@@ -1,7 +1,7 @@
 import { requireUser, errorResponse } from "@/lib/server/auth";
-import { uploadBuffer, hasOAuthConfig, oauthUploadBuffer } from "@/lib/server/google-drive";
 import { createAdminClient } from "@/lib/server/admin";
 import { classifyNfdGroup } from "@/lib/core/nfd";
+import { uploadPdf, getStorageBucket } from "@/lib/server/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -24,80 +24,45 @@ export async function POST(request: Request) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const { resolveDriveConfig } = await import("@/lib/env");
-    const config = await resolveDriveConfig();
+    const segment = classifyNfdGroup(file.name);
 
-    // Upload to Drive entrada folder — try service account first, OAuth2 as fallback
-    let driveFile: { id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; webViewLink?: string };
+    // Upload to Supabase Storage (entrada folder)
+    let storagePath: string;
     try {
-      driveFile = await uploadBuffer(file.name, file.type, buffer, config.entradaFolderId);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "";
-      const isServiceAccountBlocked =
-        msg.includes("storage quota") ||
-        msg.includes("storageQuota") ||
-        msg.includes("not a Google Account") ||
-        msg.includes("403") ||
-        msg.includes("forbidden");
-
-      if (isServiceAccountBlocked && hasOAuthConfig()) {
-        try {
-          driveFile = await oauthUploadBuffer(
-            file.name,
-            file.type,
-            buffer,
-            config.entradaFolderId,
-          );
-        } catch (oauthError) {
-          return Response.json(
-            {
-              error: "Falha ao enviar para o Drive (service account bloqueada, OAuth2 também falhou).",
-              details: { serviceAccount: msg, oauth: oauthError instanceof Error ? oauthError.message : String(oauthError) },
-            },
-            { status: 403 },
-          );
-        }
-      } else {
-        return Response.json(
-          {
-            error: "Falha ao enviar para o Google Drive.",
-            details: msg,
-          },
-          { status: 500 },
-        );
-      }
+      const result = await uploadPdf("entrada", file.name, buffer);
+      storagePath = result.path;
+    } catch (uploadError) {
+      console.error("Falha no upload:", uploadError);
+      return Response.json(
+        {
+          error: "Falha ao enviar o PDF.",
+          details: uploadError instanceof Error ? uploadError.message : String(uploadError),
+        },
+        { status: 500 },
+      );
     }
 
     // Register in database
     const admin = createAdminClient();
-    const segment = classifyNfdGroup(file.name);
-
     const { data: document, error: docError } = await admin
       .from("documents")
       .insert({
-        drive_file_id: driveFile.id,
-        drive_folder_id: config.entradaFolderId,
-        name: driveFile.name,
-        mime_type: driveFile.mimeType,
-        size_bytes: Number(driveFile.size ?? buffer.length),
-        checksum: driveFile.md5Checksum ?? null,
+        storage_path: storagePath,
+        name: file.name,
+        mime_type: file.type,
+        size_bytes: buffer.length,
         category: segment ? "nfd" : "outro",
         folder_kind: "upload",
-        drive_created_at: new Date().toISOString(),
-        drive_modified_at: new Date().toISOString(),
-        web_view_link: driveFile.webViewLink ?? null,
         status: segment ? "aguardando" : "nao_classificado",
       })
       .select("id")
       .single();
 
     if (docError || !document) {
-      // Try to clean up the Drive file
+      // Try to clean up the uploaded file
       try {
-        const { trashFile, oauthTrashFile } = await import("@/lib/server/google-drive");
-        await trashFile(driveFile.id).catch(async () => {
-          if (hasOAuthConfig()) await oauthTrashFile(driveFile.id);
-        });
+        const { deletePdf } = await import("@/lib/server/storage");
+        await deletePdf(storagePath);
       } catch {
         // ignore cleanup error
       }
@@ -124,7 +89,7 @@ export async function POST(request: Request) {
 
         const { error: queueError } = await admin.rpc("enqueue_job", {
           p_type: "nfd.process",
-          p_payload: { nfdId, documentId, fileId: driveFile.id },
+          p_payload: { nfdId, documentId, storagePath },
           p_dedupe_key: `nfd:${nfdId}`,
           p_priority: 0,
         });
@@ -142,6 +107,8 @@ export async function POST(request: Request) {
         fileName: file.name,
         fileSize: file.size,
         segment: segment ?? null,
+        storageBucket: getStorageBucket(),
+        storagePath,
         queued,
       },
     });
@@ -150,8 +117,9 @@ export async function POST(request: Request) {
       ok: true,
       documentId,
       nfdId,
-      driveFileId: driveFile.id,
+      storagePath,
       fileName: file.name,
+      bucket: getStorageBucket(),
       segment: segment ?? null,
       queued,
     });

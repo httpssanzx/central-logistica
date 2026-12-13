@@ -6,8 +6,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  FolderCheck,
-  FolderPlus,
   ListChecks,
   PlayCircle,
   Plug,
@@ -15,9 +13,7 @@ import {
   Save,
   ScrollText,
   Settings2,
-  ShieldCheck,
   Users,
-  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
@@ -48,8 +44,7 @@ interface SettingsWorkspaceProps {
   jobs: JobRow[];
   queueCounts: { pending: number; running: number; done: number; failed: number };
   logs: Array<ActivityLogRow & { profiles?: { full_name: string; email: string } | null }>;
-  driveConfigured: boolean;
-  driveOAuthConnected: boolean;
+  storageConfigured: boolean;
   workerSecretConfigured: boolean;
 }
 
@@ -70,8 +65,7 @@ export function SettingsWorkspace({
   jobs,
   queueCounts,
   logs,
-  driveConfigured,
-  driveOAuthConnected,
+  storageConfigured,
   workerSecretConfigured,
 }: SettingsWorkspaceProps) {
   const router = useRouter();
@@ -94,60 +88,32 @@ export function SettingsWorkspace({
   const [updatingUser, setUpdatingUser] = React.useState<string | null>(null);
   const [retryingJob, setRetryingJob] = React.useState<string | null>(null);
 
+  const [healthLoading, setHealthLoading] = React.useState(false);
   const [health, setHealth] = React.useState<{
     ok: boolean;
     configured: boolean;
-    account: { emailAddress?: string; displayName?: string } | null;
     folders: Array<{
       key: string;
       name?: string;
       accessible: boolean;
-      canAddChildren?: boolean;
-      error?: string;
     }>;
     errors: string[];
   } | null>(null);
-  const [healthLoading, setHealthLoading] = React.useState(false);
-  const [settingUpDrive, setSettingUpDrive] = React.useState(false);
-  const [serviceAccountJson, setServiceAccountJson] = React.useState("");
-  const [savingSa, setSavingSa] = React.useState(false);
-  const [saStatus, setSaStatus] = React.useState<"idle" | "ok" | "error">("idle");
 
-  async function loadServiceAccount() {
+  async function testStorage() {
+    setHealthLoading(true);
     try {
-      const res = await fetch("/api/settings/service-account");
-      if (res.ok) {
-        const data = await res.json();
-        setServiceAccountJson(data.json || "");
-      }
-    } catch { /* ignore */ }
-  }
-
-  async function saveServiceAccount() {
-    setSavingSa(true);
-    setSaStatus("idle");
-    try {
-      const res = await fetch("/api/settings/service-account", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ json: serviceAccountJson }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Falha ao salvar.");
-      }
-      setSaStatus("ok");
-      toast({ tone: "success", title: "Service account salva no banco" });
-      router.refresh();
+      const response = await fetch("/api/storage/files?folder=entrada");
+      const data = await response.json();
+      setHealth(data);
     } catch (error) {
-      setSaStatus("error");
       toast({
         tone: "error",
-        title: "Nao foi possivel salvar",
+        title: "Diagnóstico indisponível",
         description: error instanceof Error ? error.message : undefined,
       });
     } finally {
-      setSavingSa(false);
+      setHealthLoading(false);
     }
   }
 
@@ -342,97 +308,14 @@ export function SettingsWorkspace({
     }
   }
 
-  async function testDrive() {
-    setHealthLoading(true);
-    try {
-      const response = await fetch("/api/drive/diagnostics");
-      const data = await response.json();
-      setHealth(data);
-    } catch (error) {
-      toast({
-        tone: "error",
-        title: "Diagnóstico indisponível",
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setHealthLoading(false);
-    }
-  }
+  const [storageHealth, setStorageHealth] = React.useState<{
+    listed: number;
+    newDocuments: number;
+    newNfds: number;
+    queued: number;
+    unclassified: number;
+  } | null>(null);
 
-  async function setupDriveFolders() {
-    setSettingUpDrive(true);
-    try {
-      const response = await fetch("/api/drive/setup-shared-folder", { method: "POST" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Falha ao criar pastas.");
-      toast({
-        tone: "success",
-        title: "Pastas criadas e compartilhadas!",
-        description: `Copie os IDs para as variaveis de ambiente do Netlify:\nEntrada: ${data.entradaFolderId}\nProcessados: ${data.processadosFolderId}`,
-      });
-      // Show folder links in a follow-up way
-      setTimeout(() => {
-        if (data.entradaLink && data.processadosLink) {
-          toast({
-            tone: "success",
-            title: "Pastas criadas!",
-            description: `Entrada: ${data.entradaFolderId}\nProcessados: ${data.processadosFolderId}`,
-          });
-          // Open links in new tabs
-          window.open(data.entradaLink, "_blank");
-          window.open(data.processadosLink, "_blank");
-        }
-      }, 500);
-      // Refresh health check
-      await testDrive();
-    } catch (error) {
-      toast({
-        tone: "error",
-        title: "Nao foi possivel criar pastas",
-        description: error instanceof Error ? error.message : undefined,
-      });
-    } finally {
-      setSettingUpDrive(false);
-    }
-  }
-
-  async function connectOAuthDrive() {
-    try {
-      const response = await fetch("/api/drive/oauth/authorize");
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Falha ao iniciar conexao OAuth2.");
-      }
-      // Redirect the whole page to Google
-      if (response.redirected) {
-        window.location.href = response.url;
-      }
-    } catch (error) {
-      toast({
-        tone: "error",
-        title: "Nao foi possivel conectar",
-        description: error instanceof Error ? error.message : undefined,
-      });
-    }
-  }
-
-  async function disconnectOAuthDrive() {
-    try {
-      const response = await fetch("/api/drive/oauth/disconnect", { method: "POST" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Falha ao desconectar.");
-      toast({ tone: "success", title: "Drive desconectado." });
-      setOAuthConnected(false);
-    } catch (error) {
-      toast({
-        tone: "error",
-        title: "Nao foi possivel desconectar",
-        description: error instanceof Error ? error.message : undefined,
-      });
-    }
-  }
-
-  const [oauthConnected, setOAuthConnected] = React.useState(driveOAuthConnected);
 
   const filteredLogs = logFilter.trim()
     ? logs.filter((log) =>
@@ -443,7 +326,7 @@ export function SettingsWorkspace({
     : logs;
 
   React.useEffect(() => {
-    if (tab === "integracoes") loadServiceAccount();
+    if (tab === "integracoes") testStorage();
   }, [tab]);
 
   return (
@@ -822,127 +705,36 @@ export function SettingsWorkspace({
         <div className="grid gap-5 lg:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle>Google Drive</CardTitle>
+              <CardTitle>Armazenamento (Supabase Storage)</CardTitle>
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={testDrive} loading={healthLoading}>
+                <Button variant="secondary" size="sm" onClick={testStorage} loading={healthLoading}>
                   Testar conexão
                 </Button>
-                {!oauthConnected ? (
-                  <Button variant="primary" size="sm" onClick={connectOAuthDrive}>
-                    Conectar Drive Pessoal
-                  </Button>
-                ) : (
-                  <Button variant="ghost" size="sm" onClick={disconnectOAuthDrive}>
-                    Desconectar
-                  </Button>
-                )}
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <StatusLine
-                ok={driveConfigured}
-                label="Credenciais e pastas configuradas"
+                ok={storageConfigured}
+                label="Bucket de armazenamento"
                 description={
-                  driveConfigured
-                    ? "Service account e pastas obrigatórias presentes no ambiente."
-                    : "Faltam variáveis GOOGLE_* ou DRIVE_FOLDER_* no ambiente."
+                  storageConfigured
+                    ? "Bucket 'pdfs' criado e acessível."
+                    : "Crie o bucket 'pdfs' no Supabase Dashboard → Storage."
                 }
               />
-
-              <div className="space-y-2">
-                <Label htmlFor="sa-json">Service Account JSON</Label>
-                <textarea
-                  id="sa-json"
-                  rows={8}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-mono leading-relaxed text-slate-700 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-                  placeholder='Cole aqui o JSON da service account (ex: {"type":"service_account",...})'
-                  value={serviceAccountJson}
-                  onChange={(e) => { setServiceAccountJson(e.target.value); setSaStatus("idle"); }}
-                />
-                <p className="text-[10px] text-slate-400">
-                  Se o JSON estiver salvo no banco, ele é usado automaticamente — não precisa mais da variável GOOGLE_SERVICE_ACCOUNT_JSON no Netlify.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    loading={savingSa}
-                    onClick={saveServiceAccount}
-                  >
-                    Salvar service account
-                  </Button>
-                  {saStatus === "ok" && (
-                    <span className="text-[11px] text-emerald-700">Salvo!</span>
-                  )}
-                  {saStatus === "error" && (
-                    <span className="text-[11px] text-red-600">Erro ao salvar</span>
-                  )}
-                </div>
-              </div>
-
-              {health && (
-                <>
-                  <StatusLine
-                    ok={health.ok}
-                    label="Conexão com a API do Drive"
-                    description={
-                      health.account?.emailAddress
-                        ? `Conta: ${health.account.emailAddress}`
-                        : health.errors[0] ?? "Sem detalhes."
-                    }
-                  />
-                  <div className="space-y-1.5">
-                    {health.folders.map((folder) => (
-                      <div
-                        key={folder.key}
-                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2"
-                      >
-                        <div>
-                          <p className="text-xs font-medium capitalize text-slate-700">
-                            {folder.key}
-                          </p>
-                          <p className="text-[10px] text-slate-400">{folder.name ?? folder.error}</p>
-                        </div>
-                        {folder.accessible ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700">
-                            <FolderCheck className="h-3.5 w-3.5" /> Acessível
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-red-600">
-                            <XCircle className="h-3.5 w-3.5" /> Sem acesso
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {health.errors.length > 0 && (
-                    <div className="rounded-lg bg-red-50 px-3 py-2 text-[11px] text-red-700">
-                      {health.errors.map((error) => (
-                        <p key={error}>{error}</p>
-                      ))}
-                    </div>
-                  )}
-
-                  {health && !health.ok && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={setupDriveFolders}
-                      loading={settingUpDrive}
-                      className="w-full"
-                    >
-                      <FolderPlus className="h-3.5 w-3.5" />
-                      Criar pastas automaticamente no Drive
-                    </Button>
-                  )}
-                </>
-              )}
-
               <p className="text-[11px] text-slate-400">
-                Se as pastas nao forem acessiveis, clique no botao acima para cria-las
-                automaticamente na conta da service account e compartilhar com voce.
-                Depois, copie os IDs para as variaveis de ambiente do Netlify.
+                Os PDFs são armazenados no bucket "pdfs" do Supabase Storage, nas pastas
+                entrada/, processados/, temp/ e importacoes/.
               </p>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-slate-700">Como configurar:</p>
+                <ol className="list-inside list-decimal space-y-1 text-[11px] text-slate-600">
+                  <li>Acesse Supabase Dashboard → Storage</li>
+                  <li>Crie um bucket chamado <code className="rounded bg-slate-100 px-1">pdfs</code></li>
+                  <li>Marque como <strong>Private</strong> (acesso autenticado)</li>
+                  <li>Aplique a migration <code className="rounded bg-slate-100 px-1">20261212000100_storage.sql</code></li>
+                </ol>
+              </div>
             </CardContent>
           </Card>
 
@@ -957,16 +749,9 @@ export function SettingsWorkspace({
                 description="URL, anon key e service role configuradas."
               />
               <StatusLine
-                ok={driveConfigured}
-                label="Google Drive (service account)"
-                description={driveConfigured ? "Configurado" : "Pendente de configuração"}
-              />
-              <StatusLine
-                ok={oauthConnected}
-                label="Google Drive (conta pessoal)"
-                description={
-                  oauthConnected ? "Conectado via OAuth2" : "Nao conectado — use o botao acima"
-                }
+                ok={storageConfigured}
+                label="Supabase Storage"
+                description={storageConfigured ? "Bucket 'pdfs' ativo" : "Bucket não configurado"}
               />
               <StatusLine
                 ok={workerSecretConfigured}

@@ -37,7 +37,7 @@ export default async function NfdDetailPage({
     .order("created_at", { ascending: false })
     .limit(50);
 
-  const fileId = nfd.document?.drive_file_id ?? null;
+  const fileId = nfd.document?.storage_path ?? null;
 
   return (
     <>
@@ -69,7 +69,7 @@ export default async function NfdDetailPage({
               {nfd.document?.name ?? "Documento não vinculado"}
             </p>
           </div>
-          <NfdDetailActions nfdId={nfd.id} fileId={fileId} />
+          <NfdDetailActions nfdId={nfd.id} storagePath={fileId} />
         </div>
       </div>
 
@@ -173,7 +173,7 @@ export default async function NfdDetailPage({
             <CardTitle>PDF original</CardTitle>
             {fileId && (
               <a
-                href={`/api/drive/file/${fileId}`}
+                href={`/api/storage/download/${encodeURIComponent(fileId)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700 hover:underline"
@@ -186,7 +186,7 @@ export default async function NfdDetailPage({
             {fileId ? (
               <iframe
                 key={fileId}
-                src={`/api/drive/file/${fileId}`}
+                src={`/api/storage/download/${encodeURIComponent(fileId)}`}
                 title={`PDF ${nfd.document?.name ?? ""}`}
                 className="h-[72vh] w-full rounded-lg border border-slate-200 bg-slate-50"
               />

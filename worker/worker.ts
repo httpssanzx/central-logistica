@@ -41,7 +41,7 @@ function loadEnvFiles(): void {
 
 loadEnvFiles();
 
-const { processPendingJobs, syncDriveDocuments } = await import(
+const { processPendingJobs, syncStorageDocuments } = await import(
   "../src/lib/server/nfd-processor"
 );
 const { createAdminClient } = await import("../src/lib/server/admin");
@@ -77,10 +77,10 @@ async function run(): Promise<void> {
           const admin = createAdminClient();
           const settings = await getBusinessSettings(admin);
           if (settings.nfdAutoSync) {
-            const sync = await syncDriveDocuments({ client: admin });
+            const sync = await syncStorageDocuments({ client: admin });
             if (sync.newNfds > 0) {
               console.log(
-                `[worker] Drive sincronizado: ${sync.newNfds} nova(s) NFD(s), ${sync.queued} na fila.`,
+                `[worker] Armazenamento sincronizado: ${sync.newNfds} nova(s) NFD(s), ${sync.queued} na fila.`,
               );
             }
           }

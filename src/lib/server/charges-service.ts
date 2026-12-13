@@ -1,4 +1,6 @@
+import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "./admin";
 import {
   computeCharge,
   type ChargeStatus,
@@ -257,4 +259,26 @@ export async function updateCharge(
     entityId: chargeId,
     details: { changed_fields: changedFields },
   });
+}
+
+export async function deleteCharge(
+  client: SupabaseClient,
+  userId: string,
+  chargeId: string,
+): Promise<void> {
+  // Log the deletion before removing
+  await logActivity(client, {
+    userId,
+    action: "charge.deleted",
+    entityType: "charge",
+    entityId: chargeId,
+    details: {},
+  });
+
+  // Delete charge (cascade will remove charge_nhbs and charge_events)
+  const { error } = await client.from("charges").delete().eq("id", chargeId);
+
+  if (error) {
+    throw new Error(`Falha ao excluir cobrança: ${error.message}`);
+  }
 }

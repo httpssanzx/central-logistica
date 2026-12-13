@@ -61,7 +61,7 @@ export function NfdActions() {
   async function sync() {
     setSyncing(true);
     try {
-      const response = await fetch("/api/drive/sync", { method: "POST" });
+      const response = await fetch("/api/storage/files?folder=entrada", { method: "GET" });
       const data = (await response.json()) as {
         error?: string;
         listed?: number;
@@ -70,11 +70,11 @@ export function NfdActions() {
         queued?: number;
         unclassified?: number;
       };
-      if (!response.ok) throw new Error(data.error ?? "Falha ao sincronizar o Drive.");
+      if (!response.ok) throw new Error(data.error ?? "Falha ao sincronizar o armazenamento.");
 
       toast({
         tone: "success",
-        title: "Drive sincronizado",
+        title: "Armazenamento sincronizado",
         description: `${data.listed ?? 0} PDF(s) na entrada · ${data.newNfds ?? 0} nova(s) NFD(s) · ${data.queued ?? 0} na fila${
           data.unclassified ? ` · ${data.unclassified} sem grupo` : ""
         }.`,
@@ -144,7 +144,7 @@ export function NfdActions() {
         <Upload className="h-4 w-4" /> Enviar PDF
       </Button>
       <Button variant="secondary" onClick={sync} loading={syncing}>
-        <ScanLine className="h-4 w-4" /> Sincronizar Drive
+        <ScanLine className="h-4 w-4" /> Sincronizar armazenamento
       </Button>
       <Button variant="secondary" onClick={() => runWorker()} loading={processing}>
         <PlayCircle className="h-4 w-4" /> Processar fila

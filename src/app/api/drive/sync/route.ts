@@ -1,10 +1,12 @@
 import { requireUser, errorResponse } from "@/lib/server/auth";
-import { syncDriveDocuments } from "@/lib/server/nfd-processor";
+import { syncStorageDocuments } from "@/lib/server/nfd-processor";
+
+export const dynamic = "force-dynamic";
 
 export async function POST() {
   try {
     const context = await requireUser();
-    const result = await syncDriveDocuments({ actorId: context.userId });
+    const result = await syncStorageDocuments({ actorId: context.userId });
     return Response.json(result);
   } catch (error) {
     return errorResponse(error);

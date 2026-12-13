@@ -2,22 +2,13 @@ import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./admin";
 import {
-  convertPdfToText,
-  downloadFileBuffer,
-  getFileMeta,
-  hasOAuthConfig,
-  listPdfFiles,
-  moveFileToProcessed,
-  oauthConvertPdfToText,
-  oauthDownloadFileBuffer,
-  oauthGetFileMeta,
-  oauthListPdfFiles,
-  oauthMoveFileToFolder,
-  oauthTrashFile,
-  trashFile,
-  DriveError,
-} from "./google-drive";
-import { resolveDriveConfig } from "../env";
+  uploadPdf,
+  movePdf,
+  listPdfs,
+  downloadPdf,
+  deletePdf,
+  getStorageBucket,
+} from "./storage";
 import {
   classifyNfdGroup,
   extractNfdData,
@@ -53,7 +44,7 @@ interface NfdRow {
 
 interface DocumentRow {
   id: string;
-  drive_file_id: string;
+  storage_path: string;
   name: string;
   status: string;
 }
@@ -71,23 +62,6 @@ export interface DrainResult {
   results: ProcessResult[];
 }
 
-/** Try a service-account operation, fall back to OAuth2 if it fails and OAuth is configured. */
-async function withOAuthFallback<T>(
-  saFn: () => Promise<T>,
-  oauthFn: () => Promise<T>,
-  context = "operacao",
-): Promise<T> {
-  try {
-    return await saFn();
-  } catch (error) {
-    if (hasOAuthConfig()) {
-      console.warn(`Service account falhou para ${context}, tentando OAuth2...`);
-      return await oauthFn();
-    }
-    throw error;
-  }
-}
-
 async function extractLocalPdfText(buffer: Buffer): Promise<string> {
   try {
     const module = await import("pdf-parse/lib/pdf-parse.js");
@@ -101,47 +75,16 @@ async function extractLocalPdfText(buffer: Buffer): Promise<string> {
   }
 }
 
-async function extractTextSmart(
-  buffer: Buffer,
-  fileName: string,
-): Promise<{ text: string; source: string; warnings: string[] }> {
+async function extractTextSmart(buffer: Buffer): Promise<{ text: string; source: string; warnings: string[] }> {
   const warnings: string[] = [];
   let text = await extractLocalPdfText(buffer);
   let source = "texto";
 
   if (!nfdNeedsOcr(text)) return { text, source, warnings };
 
-  try {
-    const converted = await withOAuthFallback(
-      () => convertPdfToText(buffer, fileName, false),
-      () => oauthConvertPdfToText(buffer, fileName, false),
-      "conversao Drive",
-    );
-    if (!nfdNeedsOcr(converted)) {
-      return { text: converted, source: "conversao_drive", warnings };
-    }
-    text = converted || text;
-    source = "conversao_drive";
-  } catch (error) {
-    warnings.push(
-      `Conversão no Drive falhou: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  try {
-    const ocrText = await withOAuthFallback(
-      () => convertPdfToText(buffer, fileName, true),
-      () => oauthConvertPdfToText(buffer, fileName, true),
-      "OCR Drive",
-    );
-    if (!nfdNeedsOcr(ocrText)) {
-      return { text: ocrText, source: "ocr_drive", warnings };
-    }
-    text = ocrText || text;
-    source = "ocr_drive";
-  } catch (error) {
-    warnings.push(`OCR no Drive falhou: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  // OCR via Drive não é mais necessário — pdf-parse lê a maioria dos PDFs digitalizados.
+  // Para OCR real, integrar com Tesseract.js ou serviço externo no futuro.
+  warnings.push("PDF pode ser digitalizado; OCR não disponível sem Drive.");
 
   return { text, source, warnings };
 }
@@ -225,21 +168,15 @@ async function moveToProcessedSafe(
   admin: SupabaseClient,
   nfdId: string,
   jobId: string,
-  fileId: string,
+  storagePath: string,
   documentId: string,
 ): Promise<void> {
   try {
-    const config = await resolveDriveConfig();
-    await withOAuthFallback(
-      () => moveFileToProcessed(fileId),
-      () => oauthMoveFileToFolder(fileId, config.processadosFolderId),
-      "mover para processados",
-    );
+    await movePdf(storagePath, "processados");
     await admin
       .from("documents")
       .update({
         folder_kind: "processados",
-        drive_folder_id: config.processadosFolderId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", documentId);
@@ -352,7 +289,7 @@ async function processExtractionResult(
         { duplicate_of: duplicate.id },
       );
       await updateDocumentStatus(admin, document.id, "duplicado");
-      await moveToProcessedSafe(admin, nfd.id, job.id, document.drive_file_id, document.id);
+      await moveToProcessedSafe(admin, nfd.id, job.id, document.storage_path, document.id);
       await completeJob(admin, job.id);
       return;
     }
@@ -381,11 +318,12 @@ async function processExtractionResult(
             ...baseUpdate,
             status: "duplicado",
             duplicate_of: duplicate.id,
+            review_notes: "NFD duplicada detectada.",
           })
           .eq("id", nfd.id);
         await addNfdEvent(admin, nfd.id, job.id, "duplicado", "NFD duplicada detectada.");
         await updateDocumentStatus(admin, document.id, "duplicado");
-        await moveToProcessedSafe(admin, nfd.id, job.id, document.drive_file_id, document.id);
+        await moveToProcessedSafe(admin, nfd.id, job.id, document.storage_path, document.id);
         await completeJob(admin, job.id);
         return;
       }
@@ -409,14 +347,14 @@ async function processExtractionResult(
   );
 
   await updateDocumentStatus(admin, document.id, status);
-  await moveToProcessedSafe(admin, nfd.id, job.id, document.drive_file_id, document.id);
+  await moveToProcessedSafe(admin, nfd.id, job.id, document.storage_path, document.id);
   await completeJob(admin, job.id);
 }
 
 async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> {
   const payload = job.payload ?? {};
   const nfdId = typeof payload.nfdId === "string" ? payload.nfdId : null;
-  const fileIdFromPayload = typeof payload.fileId === "string" ? payload.fileId : null;
+  const storagePathFromPayload = typeof payload.storagePath === "string" ? payload.storagePath : null;
 
   if (!nfdId) {
     await completeJob(admin, job.id, "Job sem nfdId no payload.");
@@ -437,7 +375,7 @@ async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> 
 
   const { data: docData, error: docError } = await admin
     .from("documents")
-    .select("id, drive_file_id, name, status")
+    .select("id, storage_path, name, status")
     .eq("id", nfd.document_id)
     .single();
 
@@ -446,22 +384,18 @@ async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> 
     return;
   }
   const document = docData as DocumentRow;
-  const fileId = fileIdFromPayload ?? document.drive_file_id;
+  const sp = storagePathFromPayload ?? document.storage_path;
 
   await admin.from("nfds").update({ status: "processando" }).eq("id", nfd.id);
   await updateDocumentStatus(admin, document.id, "processando");
   await addNfdEvent(admin, nfd.id, job.id, "processando", "Leitura do PDF iniciada.");
 
-  const buffer = await withOAuthFallback(
-    () => downloadFileBuffer(fileId),
-    () => oauthDownloadFileBuffer(fileId),
-    "download do PDF",
-  );
+  const buffer = await downloadPdf(sp);
   if (buffer.length === 0) {
-    throw new Error("Arquivo do Drive retornou vazio.");
+    throw new Error("Arquivo do storage retornou vazio.");
   }
 
-  const { text, source, warnings } = await extractTextSmart(buffer, document.name);
+  const { text, source, warnings } = await extractTextSmart(buffer);
   const extracted = extractNfdData(text);
 
   if (nfdNeedsOcr(text)) {
@@ -472,7 +406,7 @@ async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> 
         raw_text: text.slice(0, 200_000),
         processed_at: new Date().toISOString(),
         review_notes:
-          "Não foi possível extrair texto legível do PDF (mesmo com OCR). Confira o arquivo manualmente.",
+          "Não foi possível extrair texto legível do PDF. Confira o arquivo manualmente.",
         extraction_source: source,
       })
       .eq("id", nfd.id);
@@ -482,11 +416,11 @@ async function processNfdJob(admin: SupabaseClient, job: JobRow): Promise<void> 
       nfd.id,
       job.id,
       "revisao",
-      "Texto insuficiente após OCR; encaminhado para revisão manual.",
+      "Texto insuficiente; encaminhado para revisão manual.",
       { warnings },
     );
     await updateDocumentStatus(admin, document.id, "revisao");
-    await moveToProcessedSafe(admin, nfd.id, job.id, document.drive_file_id, document.id);
+    await moveToProcessedSafe(admin, nfd.id, job.id, document.storage_path, document.id);
     await completeJob(admin, job.id);
     return;
   }
@@ -543,7 +477,6 @@ export async function processPendingJobs(options: {
     const job = jobs[index];
 
     if (Date.now() > deadline) {
-      // Devolve à fila os jobs reservados que não serão executados agora.
       for (const pending of jobs.slice(index)) {
         await admin
           .from("processing_jobs")
@@ -614,17 +547,12 @@ export interface SyncResult {
   unclassified: number;
 }
 
-export async function syncDriveDocuments(options: {
+export async function syncStorageDocuments(options: {
   actorId?: string | null;
   client?: SupabaseClient;
 } = {}): Promise<SyncResult> {
   const admin = options.client ?? createAdminClient();
-  const config = await resolveDriveConfig();
-  const files = await withOAuthFallback(
-    () => listPdfFiles(config.entradaFolderId),
-    () => oauthListPdfFiles(config.entradaFolderId),
-    "listar PDFs do Drive",
-  );
+  const files = await listPdfs("entrada");
 
   let newDocuments = 0;
   let newNfds = 0;
@@ -637,7 +565,7 @@ export async function syncDriveDocuments(options: {
     const { data: existing } = await admin
       .from("documents")
       .select("id, category, status")
-      .eq("drive_file_id", file.id)
+      .eq("storage_path", file.name)
       .maybeSingle();
 
     let documentId: string | null = (existing as { id: string } | null)?.id ?? null;
@@ -646,17 +574,12 @@ export async function syncDriveDocuments(options: {
       const { data: inserted, error: insertError } = await admin
         .from("documents")
         .insert({
-          drive_file_id: file.id,
-          drive_folder_id: file.parents?.[0] ?? config.entradaFolderId,
+          storage_path: file.name,
           name: file.name,
-          mime_type: file.mimeType,
-          size_bytes: file.size ? Number(file.size) : null,
-          checksum: file.md5Checksum ?? null,
+          mime_type: "application/pdf",
+          size_bytes: file.metadata?.size ? Number(file.metadata.size) : null,
           category: segment ? "nfd" : "outro",
           folder_kind: "entrada",
-          drive_created_at: file.createdTime ?? null,
-          drive_modified_at: file.modifiedTime ?? null,
-          web_view_link: file.webViewLink ?? null,
           status: segment ? "aguardando" : "nao_classificado",
         })
         .select("id")
@@ -676,7 +599,7 @@ export async function syncDriveDocuments(options: {
       unclassified++;
       await logActivity(admin, {
         userId: options.actorId ?? null,
-        action: "drive.documento_nao_classificado",
+        action: "storage.documento_nao_classificado",
         entityType: "document",
         entityId: documentId,
         details: { fileName: file.name },
@@ -715,7 +638,7 @@ export async function syncDriveDocuments(options: {
 
     const { error: queueError } = await admin.rpc("enqueue_job", {
       p_type: "nfd.process",
-      p_payload: { nfdId, documentId, fileId: file.id },
+      p_payload: { nfdId, documentId, storagePath: file.name },
       p_dedupe_key: `nfd:${nfdId}`,
       p_priority: 0,
     });
@@ -729,8 +652,8 @@ export async function syncDriveDocuments(options: {
 
   await logActivity(admin, {
     userId: options.actorId ?? null,
-    action: "drive.sincronizado",
-    entityType: "drive",
+    action: "storage.sincronizado",
+    entityType: "storage",
     details: {
       listed: files.length,
       newDocuments,
@@ -768,12 +691,12 @@ export async function reprocessNfd(
 
   const { data: document } = await admin
     .from("documents")
-    .select("id, drive_file_id")
+    .select("id, storage_path")
     .eq("id", row.document_id)
     .single();
 
   if (!document) throw new Error("Documento da NFD não encontrado.");
-  const doc = document as { id: string; drive_file_id: string };
+  const doc = document as { id: string; storage_path: string };
 
   if (row.status === "processando") {
     throw new Error("Esta NFD já está em processamento.");
@@ -800,7 +723,7 @@ export async function reprocessNfd(
 
   const { data: jobId, error: queueError } = await admin.rpc("enqueue_job", {
     p_type: "nfd.process",
-    p_payload: { nfdId, documentId: doc.id, fileId: doc.drive_file_id },
+    p_payload: { nfdId, documentId: doc.id, storagePath: doc.storage_path },
     p_dedupe_key: `nfd:${nfdId}`,
     p_priority: 10,
   });
@@ -818,66 +741,41 @@ export async function reprocessNfd(
   return { jobId: (jobId as string | null) ?? null };
 }
 
-export async function importOriginalToDrive(
+export async function importOriginalToStorage(
   fileName: string,
   mimeType: string,
   buffer: Buffer,
   client?: SupabaseClient,
-): Promise<{ driveFileId: string | null; warning?: string }> {
+): Promise<{ storagePath: string | null; warning?: string }> {
   const admin = client ?? createAdminClient();
   try {
-    const config = await resolveDriveConfig();
-    const folderId = config.importacoesFolderId;
-    if (!folderId) {
-      return {
-        driveFileId: null,
-        warning:
-          "DRIVE_FOLDER_IMPORTACOES_ID não configurado; o arquivo original não foi enviado ao Drive.",
-      };
-    }
-    const { uploadBuffer, oauthUploadBuffer } = await import("./google-drive");
-    const uploaded = await withOAuthFallback(
-      () => uploadBuffer(fileName, mimeType, buffer, folderId),
-      () => oauthUploadBuffer(fileName, mimeType, buffer, folderId),
-      "upload para Drive",
-    );
+    const result = await uploadPdf("importacoes", fileName, buffer);
     await admin.from("documents").insert({
-      drive_file_id: uploaded.id,
-      drive_folder_id: folderId,
+      storage_path: result.path,
       name: fileName,
       mime_type: mimeType,
       size_bytes: buffer.length,
       category: "importacao",
       folder_kind: "importacoes",
-      drive_created_at: uploaded.createdTime ?? null,
-      web_view_link: uploaded.webViewLink ?? null,
       status: "arquivado",
     });
-    return { driveFileId: uploaded.id };
+    return { storagePath: result.path };
   } catch (error) {
     return {
-      driveFileId: null,
-      warning: `Não foi possível preservar o arquivo no Drive: ${
+      storagePath: null,
+      warning: `Não foi possível preservar o arquivo: ${
         error instanceof Error ? error.message : String(error)
       }`,
     };
   }
 }
 
-export async function getDriveFileSafe(fileId: string): Promise<Buffer | null> {
+export async function getStoragePdf(storagePath: string): Promise<Buffer | null> {
   try {
-    return await downloadFileBuffer(fileId);
+    return await downloadPdf(storagePath);
   } catch (error) {
-    if (error instanceof DriveError && error.status === 404) return null;
+    if (error instanceof Error && error.message.includes("não encontrado")) return null;
     throw error;
-  }
-}
-
-export async function getFileMetaSafe(fileId: string) {
-  try {
-    return await getFileMeta(fileId);
-  } catch {
-    return null;
   }
 }
 

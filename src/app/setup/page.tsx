@@ -8,9 +8,6 @@ const REQUIRED = [
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "GOOGLE_SERVICE_ACCOUNT_JSON (ou e-mail + chave privada)",
-  "DRIVE_FOLDER_ENTRADA_ID",
-  "DRIVE_FOLDER_PROCESSADOS_ID",
 ];
 
 export default function SetupPage() {

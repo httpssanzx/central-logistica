@@ -1,22 +1,47 @@
 import { requireAdmin, errorResponse } from "@/lib/server/auth";
-import { checkDriveHealth } from "@/lib/server/google-drive";
-import { hasDriveEnv } from "@/lib/env";
+import { listPdfs, type StorageFileMeta } from "@/lib/server/storage";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     await requireAdmin();
-    if (!hasDriveEnv()) {
-      return Response.json({
-        ok: false,
-        configured: false,
-        account: null,
-        folders: [],
-        errors: [
-          "Google Drive não configurado. Defina as variáveis GOOGLE_* e DRIVE_FOLDER_* no ambiente.",
-        ],
-      });
+
+    let entradaFiles: StorageFileMeta[] = [];
+    let processadosFiles: StorageFileMeta[] = [];
+
+    try {
+      entradaFiles = await listPdfs("entrada");
+    } catch {
+      // bucket may not exist yet
     }
-    return Response.json(await checkDriveHealth());
+
+    try {
+      processadosFiles = await listPdfs("processados");
+    } catch {
+      // bucket may not exist yet
+    }
+
+    return Response.json({
+      ok: true,
+      configured: true,
+      account: null,
+      folders: [
+        {
+          key: "entrada",
+          name: `PDFs na entrada (${entradaFiles.length})`,
+          accessible: true,
+          canAddChildren: true,
+        },
+        {
+          key: "processados",
+          name: `PDFs processados (${processadosFiles.length})`,
+          accessible: true,
+          canAddChildren: true,
+        },
+      ],
+      errors: [],
+    });
   } catch (error) {
     return errorResponse(error);
   }

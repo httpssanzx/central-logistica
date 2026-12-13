@@ -36,7 +36,7 @@ export default function LoginPage() {
           </h1>
           <p className="mt-5 max-w-md text-sm leading-relaxed text-white/60">
             Substitua planilhas e scripts por um fluxo único, com processamento real dos
-            documentos do Google Drive e histórico de cada operação.
+            documentos e histórico de cada operação.
           </p>
 
           <ul className="mt-10 space-y-3 text-sm text-white/70">

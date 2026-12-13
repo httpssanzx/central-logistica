@@ -204,3 +204,10 @@ export async function resolveDriveConfig(): Promise<DriveConfig> {
 
   return buildDriveConfig(email, privateKey, entradaFolderId, processadosFolderId);
 }
+
+/**
+ * Storage bucket name for PDF files.
+ * Create the "pdfs" bucket in Supabase Dashboard → Storage.
+ * It should be PRIVATE (authenticated access only via API routes).
+ */
+export const STORAGE_BUCKET = "pdfs";

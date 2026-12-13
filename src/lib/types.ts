@@ -71,6 +71,7 @@ export interface DocumentRow {
   id: string;
   drive_file_id: string;
   drive_folder_id: string | null;
+  storage_path: string | null;
   name: string;
   mime_type: string;
   size_bytes: number | null;

@@ -1,5 +1,5 @@
 import type { Handler } from "@netlify/functions";
-import { syncDriveDocuments } from "../../src/lib/server/nfd-processor";
+import { syncStorageDocuments } from "../../src/lib/server/nfd-processor";
 import { getBusinessSettings } from "../../src/lib/server/settings";
 import { createAdminClient } from "../../src/lib/server/admin";
 
@@ -20,7 +20,7 @@ export const handler: Handler = async () => {
       };
     }
 
-    const result = await syncDriveDocuments({ client: admin });
+    const result = await syncStorageDocuments({ client: admin });
     console.log("nfd-sync:", JSON.stringify(result));
 
     return { statusCode: 200, body: JSON.stringify(result) };

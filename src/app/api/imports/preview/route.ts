@@ -9,7 +9,7 @@ import {
   suggestMapping,
   type ImportMapping,
 } from "@/lib/server/imports";
-import { importOriginalToDrive } from "@/lib/server/nfd-processor";
+import { importOriginalToStorage } from "@/lib/server/nfd-processor";
 import { logActivity } from "@/lib/server/settings";
 
 export const runtime = "nodejs";
@@ -156,19 +156,19 @@ export async function POST(request: Request) {
       if (error) throw new Error(`Falha ao gravar prévia: ${error.message}`);
     }
 
-    const preserved = await importOriginalToDrive(
+    const preserved = await importOriginalToStorage(
       file.name,
       file.type || "application/octet-stream",
       buffer,
       supabase,
     );
 
-    if (preserved.driveFileId) {
+    if (preserved.storagePath) {
       await supabase
         .from("import_batches")
-        .update({ drive_file_id: preserved.driveFileId })
+        .update({ storage_path: preserved.storagePath })
         .eq("id", batchId);
-      warnings.push("O arquivo original foi preservado no Google Drive.");
+      warnings.push("O arquivo original foi preservado no armazenamento.");
     } else if (preserved.warning) {
       warnings.push(preserved.warning);
     }
