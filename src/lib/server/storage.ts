@@ -75,7 +75,7 @@ export async function listPdfs(folder: string): Promise<StorageFileMeta[]> {
   return pdfFiles as StorageFileMeta[];
 }
 
-export async function movePdf(fromPath: string, toFolder: string): Promise<void> {
+export async function movePdf(fromPath: string, toFolder: string): Promise<string> {
   const admin = createAdminClient();
   const fileName = fromPath.split("/").pop() ?? fromPath;
   const toPath = storagePath(toFolder, fileName);
@@ -95,6 +95,8 @@ export async function movePdf(fromPath: string, toFolder: string): Promise<void>
   if (removeError) {
     console.warn("PDF copiado mas não foi possível remover o original:", removeError.message);
   }
+
+  return toPath;
 }
 
 export async function deletePdf(path: string): Promise<void> {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, ChevronDown, Pen } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 
 const STATUSES = [
   { value: "", label: "Nenhum" },
@@ -25,6 +26,7 @@ export function NfdCustomFields({
   const [saving, setSaving] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [open, setOpen] = React.useState(false);
+  const { toast } = useToast();
 
   async function save() {
     setSaving(true);
@@ -34,8 +36,23 @@ export function NfdCustomFields({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ custom_status: status || null, notes: noteText || null }),
       });
-      if (!res.ok) throw new Error("Falha ao salvar.");
-    } catch {
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ?? "Falha ao salvar.");
+      }
+      toast({
+        tone: "success",
+        title: "Status salvo",
+        description: status
+          ? `Status atualizado para "${STATUSES.find((s) => s.value === status)?.label}".`
+          : "Status removido com sucesso.",
+      });
+    } catch (error) {
+      toast({
+        tone: "error",
+        title: "Não foi possível salvar",
+        description: error instanceof Error ? error.message : "Tente novamente.",
+      });
       // revert on error
       setStatus(customStatus ?? "");
       setNoteText(notes ?? "");

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileWarning, History, ExternalLink, FileText } from "lucide-react";
+import { ArrowLeft, FileWarning, History, FileText, Pen } from "lucide-react";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NfdStatusBadge, SegmentBadge } from "@/components/status-badge";
@@ -178,7 +178,7 @@ export default async function NfdDetailPage({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700 hover:underline"
               >
-                Abrir <ExternalLink className="h-3 w-3" />
+                <Pen className="h-3 w-3" /> Editar NFD
               </a>
             )}
           </CardHeader>

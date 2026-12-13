@@ -172,10 +172,11 @@ async function moveToProcessedSafe(
   documentId: string,
 ): Promise<void> {
   try {
-    await movePdf(storagePath, "processados");
+    const newPath = await movePdf(storagePath, "processados");
     await admin
       .from("documents")
       .update({
+        storage_path: newPath,
         folder_kind: "processados",
         updated_at: new Date().toISOString(),
       })
